@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   currentLevel,
   levelById,
@@ -27,7 +27,12 @@ import {
   type IntervalCheck,
   type MicrodoseBout,
 } from '../domain/microdosing'
-import type { BoutRecord, LoggedSet } from '../data/records'
+import type {
+  BoutRecord,
+  LoggedSet,
+  SheetInput,
+  SheetRecord,
+} from '../data/records'
 import type { StorageRepository } from '../data/repository'
 import DaySelector from './DaySelector'
 
@@ -385,6 +390,32 @@ export default function WorkoutView({
   >({})
 
   /**
+   * Per-exercise chain of in-flight sheet saves. Every keystroke
+   * fires `handleDraftChange` without awaiting it, so without this
+   * chain two rapid saves for the same exercise could land out of
+   * order and leave the older (stale) entry in the sheet. Chaining
+   * on the previous save — success or failure — keeps the stored
+   * sheet in the same order the user typed it.
+   */
+  const sheetSaves = useRef(new Map<string, Promise<unknown>>())
+
+  function saveSheetSerialized(
+    exerciseId: string,
+    input: SheetInput,
+  ): Promise<SheetRecord> {
+    const previous = sheetSaves.current.get(exerciseId) ?? Promise.resolve()
+    const run = previous.then(
+      () => repository.saveSheet(input),
+      () => repository.saveSheet(input),
+    )
+    sheetSaves.current.set(
+      exerciseId,
+      run.catch(() => undefined),
+    )
+    return run
+  }
+
+  /**
    * Select another day. Deliberately touches none of the
    * per-exercise draft / entry / suggestion state and no storage:
    * switching days must not discard an in-progress sheet.
@@ -420,7 +451,7 @@ export default function WorkoutView({
     }))
     if (startedId !== exercise.id) {
       try {
-        await repository.saveSheet({
+        await saveSheetSerialized(exercise.id, {
           profileId,
           exerciseId: exercise.id,
           ...(day !== undefined ? { dayId: day.id } : {}),
@@ -465,7 +496,7 @@ export default function WorkoutView({
       )
     }
     try {
-      await repository.saveSheet({
+      await saveSheetSerialized(exercise.id, {
         profileId,
         exerciseId: exercise.id,
         ...(day !== undefined ? { dayId: day.id } : {}),
@@ -688,7 +719,7 @@ export default function WorkoutView({
       [exercise.id]: entries,
     }))
     try {
-      await repository.saveSheet({
+      await saveSheetSerialized(exercise.id, {
         profileId,
         exerciseId: exercise.id,
         ...(day !== undefined ? { dayId: day.id } : {}),

@@ -285,6 +285,25 @@ describe('WorkoutView', () => {
     expect(screen.getByText('Working volume: 1 set')).toBeInTheDocument()
   })
 
+  it('keeps the latest keystroke when typing a two-digit value', async () => {
+    const { repo } = await openRepo()
+    const user = userEvent.setup()
+    renderWorkout(repo)
+
+    await user.click(
+      screen.getByRole('button', { name: 'Start bout: Pull-Up' }),
+    )
+    // Each keystroke fires an unawaited sheet save; the stored sheet
+    // must end at the full value, never at the stale first digit.
+    await user.type(screen.getByLabelText('Reps'), '78')
+
+    await waitFor(async () => {
+      expect((await repo.getSheet('athlete-1', 'pullup')).entries).toEqual([
+        { kind: 'reps', reps: 78, rir: 1 },
+      ])
+    })
+  })
+
   it('logs an isometric bout in seconds', async () => {
     const { repo } = await openRepo()
     const user = userEvent.setup()
@@ -1101,9 +1120,7 @@ describe('level switching (task 4.7)', () => {
 
     expect(screen.getByText('Level: Weighted Pull-Up')).toBeInTheDocument()
     expect(screen.getByText(/target: 6–8 reps at rir 1/i)).toBeInTheDocument()
-    expect(
-      screen.getByText(/cue: keep the load close/i),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/cue: keep the load close/i)).toBeInTheDocument()
     expect(screen.getByText(/added load available \(kg\)/i)).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /^Progression:/ }),
@@ -1176,9 +1193,9 @@ describe('level switching (task 4.7)', () => {
       expect(sheet.levelId).toBe('dead-hang')
       expect(sheet.entries).toEqual([])
     })
-    expect(
-      (screen.getByLabelText('Seconds') as HTMLInputElement).value,
-    ).toBe('')
+    expect((screen.getByLabelText('Seconds') as HTMLInputElement).value).toBe(
+      '',
+    )
     expect(screen.queryByLabelText('Reps')).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/added load/i)).not.toBeInTheDocument()
 
@@ -1202,9 +1219,7 @@ describe('level switching (task 4.7)', () => {
     const user = userEvent.setup()
     renderWeightedWorkout(repo)
 
-    await user.click(
-      screen.getByRole('button', { name: 'Expand Front Lever' }),
-    )
+    await user.click(screen.getByRole('button', { name: 'Expand Front Lever' }))
     expect(screen.getByText('Level: Front Lever')).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /^Regression:/ }),
