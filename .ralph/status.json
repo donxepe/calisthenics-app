@@ -1,0 +1,14 @@
+{
+  "task": "verify",
+  "desc": "Run an end-to-end click-through: log a bout, reload, finish, check history, export, import, verify the full loop works offline without an account or backend calls",
+  "phase": "6. Responsive shell and polish",
+  "iter": 8,
+  "attempt": 1,
+  "contextWindow": 0,
+  "pos": 31,
+  "total": 31,
+  "started": 1798299189,
+  "log": ".ralph/logs/verify.log",
+  "stream": ".ralph/logs/verify.stream",
+  "sessions": ""
+}

@@ -1,0 +1,15 @@
+{
+  "feature": "openspec/changes/create-calisthenics-app-v1",
+  "tasks": "openspec/changes/create-calisthenics-app-v1/tasks.md",
+  "docs": [
+    "openspec/changes/create-calisthenics-app-v1/proposal.md",
+    "openspec/changes/create-calisthenics-app-v1/design.md",
+    "openspec/changes/create-calisthenics-app-v1/specs/history-analytics/spec.md",
+    "openspec/changes/create-calisthenics-app-v1/specs/local-persistence/spec.md",
+    "openspec/changes/create-calisthenics-app-v1/specs/microdosing/spec.md",
+    "openspec/changes/create-calisthenics-app-v1/specs/progression-engine/spec.md",
+    "openspec/changes/create-calisthenics-app-v1/specs/responsive-shell/spec.md",
+    "openspec/changes/create-calisthenics-app-v1/specs/session-logging/spec.md",
+    "openspec/changes/create-calisthenics-app-v1/specs/workout-plans/spec.md"
+  ]
+}

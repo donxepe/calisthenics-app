@@ -1,0 +1,412 @@
+:root {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  /* Visible focus ring (task 6.2): 3px, offset from the control, and
+     at least 3:1 against the page background in both schemes. */
+  --focus: #005fcc;
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+
+  font: 18px/145% var(--sans);
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #9ca3af;
+    --text-h: #f3f4f6;
+    --bg: #16171d;
+    --border: #2e303a;
+    --focus: #8ab4ff;
+  }
+}
+
+/* ------------------------------------------------------------------
+   Responsive shell (task 6.1): phone-first, desktop usable.
+   Base rules are single-column and sized for a phone viewport.
+   Wider viewports only widen the container and add grid columns;
+   nothing in the base layout relies on a fixed width, so a narrow
+   viewport never needs horizontal scrolling. Numeric inputs stay
+   at 16px+ (see below) so mobile browsers do not zoom on focus.
+   ------------------------------------------------------------------ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  /* Clip (not hide) stray overflow so a single wide descendant can
+     never create a horizontal scrollbar; content still wraps. */
+  overflow-x: clip;
+}
+
+body {
+  margin: 0;
+  overflow-x: clip;
+}
+
+#root {
+  max-width: 100%;
+  margin: 0 auto;
+  min-height: 100svh;
+  box-sizing: border-box;
+}
+
+main {
+  /* Phone-first: single column, generous tap-friendly padding.
+     Capped on desktop so the views use the available width
+     without stretching cards across a very wide screen. */
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1rem;
+  overflow-wrap: break-word;
+}
+
+/* Wrapping navigation: the three view buttons fit a 320px phone
+   without forcing the page wider. */
+main > nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  overflow-wrap: break-word;
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Touch-friendly controls (44px minimum targets). Numeric inputs
+   use at least 16px — the threshold below which mobile browsers
+   zoom the page when an input gains focus. `max(16px, 1rem)` keeps
+   that guarantee even if the root font size is lowered. */
+button,
+input,
+select {
+  font-family: inherit;
+  font-size: max(16px, 1rem);
+  min-height: 2.75rem;
+  max-width: 100%;
+  touch-action: manipulation;
+}
+
+button {
+  padding: 0.5rem 1rem;
+  overflow-wrap: anywhere;
+}
+
+/* Keyboard focus must always be visible (task 6.2), on every
+   control, not just the browser-default outline on some of them. */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Skip link (task 6.2): visually hidden until keyboard-focused, so
+   the first Tab stop jumps straight to the main content. */
+.skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link:focus {
+  position: static;
+  width: auto;
+  height: auto;
+  padding: 0.5rem 1rem;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  clip-path: none;
+  white-space: normal;
+}
+
+input,
+select {
+  padding: 0.5rem;
+}
+
+input[type='number'],
+input[type='text'],
+input[type='search'],
+input[type='email'],
+input[type='tel'],
+select {
+  /* Explicitly never below 16px, regardless of inherited size. */
+  font-size: max(16px, 1rem);
+}
+
+/* Grid / flex children must be allowed to shrink below their
+   content's intrinsic width, or long labels / values overflow
+   the viewport on a phone. */
+.workout-view .bout-list > *,
+.workout-view .bout,
+.workout-view .bout-details,
+.workout-view .working-set,
+.plan-view .evidence-cards > *,
+.plan-view .program-days > *,
+.history-view .history-list > *,
+.history-view .history-bout,
+.history-view .progression-chart,
+.backup-data {
+  min-width: 0;
+}
+
+h1 {
+  font-family: var(--sans);
+  font-weight: 500;
+  color: var(--text-h);
+  margin: 0 0 0.5rem;
+}
+
+p {
+  margin: 0;
+}
+
+.workout-view .bout-list {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.workout-view .bout {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 1rem;
+}
+
+.workout-view .bout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.workout-view .bout-details {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+/* Working-set fields: label + input (+ optional hint) wrap as one
+   row on wider phones and stack the input full-width on narrow
+   ones instead of overflowing the card. */
+.workout-view .working-set > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.workout-view .working-set input {
+  font-size: max(16px, 1rem);
+  flex: 1 1 6rem;
+  min-width: 0;
+  width: auto;
+}
+
+.workout-view .working-set label {
+  flex: 0 0 auto;
+}
+
+.backup-data > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.backup-data input[type='file'] {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.workout-view .guard-warning {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.workout-view .guard-warning h4 {
+  margin: 0;
+}
+
+.plan-view .evidence-cards {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.plan-view .evidence-card {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.plan-view .evidence-card h4 {
+  margin: 0;
+  color: var(--text-h);
+}
+
+.plan-view .weekly-volume-list,
+.plan-view .adherence-list,
+.plan-view .program-days {
+  margin-top: 1rem;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.plan-view .program-days h4 {
+  margin: 0;
+  color: var(--text-h);
+}
+
+.day-selector ul {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.day-selector button[aria-pressed='true'] {
+  font-weight: 700;
+}
+
+.plan-view .program-day.selected-day {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+}
+
+.history-view .history-volume-list,
+.history-view .history-records,
+.history-view .history-list {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.history-view .history-bout {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.history-view .history-bout h3 {
+  margin: 0;
+  color: var(--text-h);
+}
+
+.history-view .light-flag {
+  font-weight: 700;
+}
+
+.history-view .progression-chart {
+  margin: 1rem 0 0;
+}
+
+.history-view .progression-chart svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.history-view .progression-chart-points {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+/* ------------------------------------------------------------------
+   Desktop: use the available width with more than one column.
+   The base (phone) layout above already shows the same views in a
+   single column; these queries only re-arrange, never add content.
+   ------------------------------------------------------------------ */
+@media (min-width: 40rem) {
+  main {
+    padding: 2rem 1.5rem;
+  }
+
+  .plan-view .evidence-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .plan-view .program-days {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .history-view .history-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 56rem) {
+  main {
+    padding: 2rem;
+  }
+
+  .workout-view .bout-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .plan-view .evidence-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .plan-view .program-days {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .history-view .history-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
