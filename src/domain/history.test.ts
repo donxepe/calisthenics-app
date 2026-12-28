@@ -1,18 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import {
+  boutTierLabel,
   computePersonalRecords,
   exercisesWithHistory,
   formatSet,
+  historyBoutTier,
+  historyBoutTrack,
   isLightHistoryBout,
+  isSkillBout,
   lightBoutIds,
+  legacyBoutsInWeek,
   progressionSeriesForExercise,
   sortBoutsNewestFirst,
   summarizeBoutSets,
   weeklyVolumeByMuscleGroup,
+  weeklyVolumeByTier,
   type HistoryBout,
   type HistorySet,
 } from './history'
-import { seedProgram } from './seedProgram'
+import { completeProgram, seedProgram } from './seedProgram'
 
 const DAY_MS = 86_400_000
 const NOW = Date.UTC(2026, 0, 12, 12, 0, 0)
@@ -344,7 +350,7 @@ describe('weeklyVolumeByMuscleGroup', () => {
     completedAt: number,
     sets: HistorySet[],
   ): HistoryBout {
-    return { id, exerciseId, levelId: exerciseId, completedAt, sets }
+    return { id, exerciseId, levelId: exerciseId, completedAt, sets, volumeTier: 'middle', track: 'hypertrophy' }
   }
 
   const repSet = (rir: number): HistorySet => ({ kind: 'reps', reps: 7, rir })
@@ -386,119 +392,45 @@ describe('weeklyVolumeByMuscleGroup', () => {
   }
 
   it('counts effective sets per muscle against planned targets (hand-computed)', () => {
-    expect(weeklyVolumeByMuscleGroup(fixtureBouts(), seedProgram, NOW)).toEqual(
-      [
-        {
-          muscleGroup: 'chest',
-          completedSets: 2,
-          plannedSets: 4,
-          difference: -2,
-          status: 'below',
-        },
-        {
-          muscleGroup: 'back',
-          completedSets: 3,
-          plannedSets: 7,
-          difference: -4,
-          status: 'below',
-        },
-        {
-          muscleGroup: 'shoulders',
-          completedSets: 5,
-          plannedSets: 9,
-          difference: -4,
-          status: 'below',
-        },
-        {
-          muscleGroup: 'triceps',
-          completedSets: 2,
-          plannedSets: 4,
-          difference: -2,
-          status: 'below',
-        },
-        {
-          muscleGroup: 'biceps',
-          completedSets: 2,
-          plannedSets: 3,
-          difference: -1,
-          status: 'below',
-        },
-        {
-          muscleGroup: 'forearms',
-          completedSets: 1,
-          plannedSets: 2,
-          difference: -1,
-          status: 'below',
-        },
-        {
-          muscleGroup: 'quads',
-          completedSets: 0,
-          plannedSets: 4,
-          difference: -4,
-          status: 'below',
-        },
-        {
-          muscleGroup: 'hamstrings',
-          completedSets: 0,
-          plannedSets: 4,
-          difference: -4,
-          status: 'below',
-        },
-        {
-          muscleGroup: 'glutes',
-          completedSets: 0,
-          plannedSets: 6,
-          difference: -6,
-          status: 'below',
-        },
-        {
-          muscleGroup: 'calves',
-          completedSets: 0,
-          plannedSets: 2,
-          difference: -2,
-          status: 'below',
-        },
-        {
-          muscleGroup: 'core',
-          completedSets: 1,
-          plannedSets: 4,
-          difference: -3,
-          status: 'below',
-        },
-      ],
-    )
+    // Planned sets are the Middle program's (two per occurrence):
+    // chest 12, back 12, shoulders 24, triceps 12, biceps 8,
+    // forearms 4, quads 8, hamstrings 8, glutes 12, calves 4, core 4.
+    expect(weeklyVolumeByMuscleGroup(fixtureBouts(), seedProgram, NOW)).toEqual([
+      { muscleGroup: 'chest', completedSets: 2, plannedSets: 12, difference: -10, status: 'below' },
+      { muscleGroup: 'back', completedSets: 3, plannedSets: 12, difference: -9, status: 'below' },
+      { muscleGroup: 'shoulders', completedSets: 5, plannedSets: 24, difference: -19, status: 'below' },
+      { muscleGroup: 'triceps', completedSets: 2, plannedSets: 12, difference: -10, status: 'below' },
+      { muscleGroup: 'biceps', completedSets: 2, plannedSets: 8, difference: -6, status: 'below' },
+      { muscleGroup: 'forearms', completedSets: 1, plannedSets: 4, difference: -3, status: 'below' },
+      { muscleGroup: 'quads', completedSets: 0, plannedSets: 8, difference: -8, status: 'below' },
+      { muscleGroup: 'hamstrings', completedSets: 0, plannedSets: 8, difference: -8, status: 'below' },
+      { muscleGroup: 'glutes', completedSets: 0, plannedSets: 12, difference: -12, status: 'below' },
+      { muscleGroup: 'calves', completedSets: 0, plannedSets: 4, difference: -4, status: 'below' },
+      { muscleGroup: 'core', completedSets: 1, plannedSets: 4, difference: -3, status: 'below' },
+    ])
   })
 
   it('marks met at the planned target and above past it', () => {
-    const bouts = [
-      ...fixtureBouts(),
-      // Two more effective dips: chest 2 -> 4 (met), triceps 2 -> 4
-      // (met), shoulders 5 -> 7 (still below 9).
-      histBout('dip-2', 'dip', NOW, [repSet(1)]),
-      histBout('dip-3', 'dip', NOW - 3_600_000, [repSet(1)]),
-    ]
-    const targets = weeklyVolumeByMuscleGroup(bouts, seedProgram, NOW)
+    // Fixture chest is 2; ten more effective dips reach the Middle
+    // chest target of 12 (met), one more goes above it.
+    const extra = Array.from({ length: 10 }, (_, i) =>
+      histBout(`dip-extra-${i}`, 'dip', NOW - i * 3_600_000, [repSet(1)]),
+    )
+    const targets = weeklyVolumeByMuscleGroup([...fixtureBouts(), ...extra], seedProgram, NOW)
     expect(targets.find((t) => t.muscleGroup === 'chest')).toEqual({
       muscleGroup: 'chest',
-      completedSets: 4,
-      plannedSets: 4,
+      completedSets: 12,
+      plannedSets: 12,
       difference: 0,
       status: 'met',
     })
-    expect(targets.find((t) => t.muscleGroup === 'triceps')?.status).toBe('met')
-    expect(targets.find((t) => t.muscleGroup === 'shoulders')).toMatchObject({
-      completedSets: 7,
-      status: 'below',
-    })
-
-    // One more dip takes chest and triceps past their targets.
     const over = weeklyVolumeByMuscleGroup(
-      [...bouts, histBout('dip-4', 'dip', NOW - 2 * 3_600_000, [repSet(1)])],
+      [...fixtureBouts(), ...extra, histBout('dip-over', 'dip', NOW, [repSet(1)])],
       seedProgram,
       NOW,
     )
     expect(over.find((t) => t.muscleGroup === 'chest')).toMatchObject({
-      completedSets: 5,
+      completedSets: 13,
       difference: 1,
       status: 'above',
     })
@@ -510,14 +442,79 @@ describe('weeklyVolumeByMuscleGroup', () => {
     expect(targets[0]).toEqual({
       muscleGroup: 'chest',
       completedSets: 0,
-      plannedSets: 4,
-      difference: -4,
+      plannedSets: 12,
+      difference: -12,
       status: 'below',
     })
     for (const target of targets) {
       expect(target.completedSets).toBe(0)
       expect(target.status).toBe('below')
     }
+  })
+
+  it('excludes legacy and skill bouts from tier volume and groups mixed tiers', () => {
+    const middle = histBout('m1', 'dip', NOW - DAY_MS, [repSet(1)])
+    const complete = {
+      ...histBout('c1', 'dip', NOW - 2 * DAY_MS, [repSet(1)]),
+      volumeTier: 'complete' as const,
+    }
+    const legacy = {
+      id: 'legacy-1',
+      volumeTier: undefined,
+      exerciseId: 'dip',
+      levelId: 'dip',
+      completedAt: NOW - 3 * DAY_MS,
+      sets: [{ kind: 'reps', reps: 7, rir: 1 } as HistorySet],
+    } satisfies HistoryBout
+    const skill = {
+      ...histBout('skill-1', 'front-lever', NOW - DAY_MS, [holdSet(1)]),
+      track: 'skill' as const,
+    }
+    const bouts = [middle, complete, legacy, skill]
+
+    // Middle comparison counts only the Middle bout.
+    expect(
+      weeklyVolumeByMuscleGroup(bouts, seedProgram, NOW).find(
+        (t) => t.muscleGroup === 'chest',
+      )?.completedSets,
+    ).toBe(1)
+    expect(
+      weeklyVolumeByMuscleGroup(bouts, completeProgram, NOW).find(
+        (t) => t.muscleGroup === 'chest',
+      )?.completedSets,
+    ).toBe(1)
+
+    const grouped = weeklyVolumeByTier(
+      bouts,
+      { middle: seedProgram, complete: completeProgram },
+      NOW,
+    )
+    expect(grouped.map((entry) => entry.tier)).toEqual(['middle', 'complete'])
+    expect(grouped.find((entry) => entry.tier === 'middle')?.boutCount).toBe(1)
+    expect(grouped.find((entry) => entry.tier === 'complete')?.boutCount).toBe(1)
+    expect(legacyBoutsInWeek(bouts, NOW).map((bout) => bout.id)).toEqual([
+      'legacy-1',
+    ])
+
+    expect(historyBoutTier(legacy)).toBe('legacy')
+    expect(historyBoutTrack(legacy)).toBe('legacy')
+    expect(boutTierLabel(legacy)).toBe('Legacy minimum-dose')
+    expect(boutTierLabel(complete)).toBe('Complete')
+    expect(boutTierLabel(skill)).toBe('Skill')
+    expect(isSkillBout(skill)).toBe(true)
+    expect(isSkillBout(middle)).toBe(false)
+  })
+
+  it('keeps a partial bout in effective volume', () => {
+    const partial = {
+      ...histBout('partial-1', 'dip', NOW - DAY_MS, [repSet(1)]),
+      partial: true,
+    }
+    expect(
+      weeklyVolumeByMuscleGroup([partial], seedProgram, NOW).find(
+        (t) => t.muscleGroup === 'chest',
+      )?.completedSets,
+    ).toBe(1)
   })
 })
 

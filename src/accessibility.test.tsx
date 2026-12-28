@@ -42,7 +42,7 @@ async function renderApp(
   await repo.saveProfile({ id: 'athlete-1', name: 'Athlete One' })
   for (const bout of seedBouts) await repo.saveBout(bout)
   render(<App repository={repo} profileId="athlete-1" />)
-  await screen.findByRole('heading', { name: /today's bouts — day a/i })
+  await screen.findByRole('heading', { name: /today's bouts — middle day 1/i })
 }
 
 /** Tab forward from the current focus, collecting each stop until the cycle wraps. */
@@ -132,27 +132,35 @@ describe('keyboard and screen-reader access (task 6.2)', () => {
     const stops = await tabStops(user)
     const names = stops.map((stop) => stop.textContent?.trim() ?? '')
     // Nav, day selection, then per-exercise Expand/Start, in DOM order.
-    expect(names.slice(0, 7)).toEqual([
+    expect(names.slice(0, 10)).toEqual([
       'Skip to main content',
       'Workout',
       'Plan',
       'History',
-      'Day A',
-      'Day B',
-      'Day C',
+      'Middle Day 1',
+      'Middle Day 2',
+      'Middle Day 3',
+      'Middle Day 4',
+      'Middle Day 5',
+      'Middle Day 6',
     ])
     expect(names.indexOf('Expand Pull-Up')).toBeLessThan(
       names.indexOf('Start bout: Pull-Up'),
     )
     expect(names.indexOf('Expand Pull-Up')).toBeGreaterThan(
-      names.indexOf('Day C'),
+      names.indexOf('Middle Day 6'),
     )
 
     // Every button on the view has an accessible name, and every
     // control reached by Tab is a native, focusable control.
     for (const button of screen.getAllByRole('button')) {
       expect(button).toHaveAccessibleName()
-      expect(button).not.toBeDisabled()
+      // The rest-day slot is intentionally non-startable.
+      if (button.textContent?.trim() === 'Rest day') {
+        expect(button).toBeDisabled()
+      } else {
+        expect(button).not.toBeDisabled()
+      }
     }
     for (const stop of stops) {
       expect(['BUTTON', 'A', 'INPUT', 'SELECT']).toContain(stop.tagName)
@@ -204,15 +212,15 @@ describe('keyboard and screen-reader access (task 6.2)', () => {
 
     await activateWithKeyboard(user, hasText('Expand Pull-Up'))
     const regression = screen.getByRole('button', {
-      name: 'Regression: Dead Hang',
+      name: 'Regression: Scapular Pull',
     })
     expect(regression).toHaveAccessibleName()
     expect(
-      screen.getByRole('button', { name: 'Progression: Weighted Pull-Up' }),
+      screen.getByRole('button', { name: 'Progression: Negative Pull-Up' }),
     ).toHaveAccessibleName()
 
-    await activateWithKeyboard(user, hasText('Regression: Dead Hang'))
-    expect(await screen.findByText(/Selected: Dead Hang/)).toBeInTheDocument()
+    await activateWithKeyboard(user, hasText('Regression: Scapular Pull'))
+    expect(await screen.findByText(/Selected: Scapular Pull/)).toBeInTheDocument()
   })
 
   it('shows the guard warning as named, focusable controls when a bout is too soon', async () => {
@@ -262,8 +270,8 @@ describe('keyboard and screen-reader access (task 6.2)', () => {
       expect(button).toHaveAccessibleName()
     }
     // Day selection stays keyboard-activatable in the plan view too.
-    await activateWithKeyboard(user, hasText('Day B'))
-    expect(await screen.findByText('Selected day: Day B')).toBeInTheDocument()
+    await activateWithKeyboard(user, hasText('Middle Day 2'))
+    expect(await screen.findByText('Selected day: Middle Day 2')).toBeInTheDocument()
   })
 
   it('names and activates history controls, including delete, by keyboard only', async () => {

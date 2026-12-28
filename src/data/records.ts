@@ -1,6 +1,10 @@
 import { z } from 'zod'
-import { exerciseTargetSchema } from '../domain/plans'
-import type { ExerciseTarget } from '../domain/plans'
+import {
+  exerciseTargetSchema,
+  isVolumeTier,
+  volumeTierSchema,
+} from '../domain/plans'
+import type { ExerciseTarget, VolumeTier } from '../domain/plans'
 import { externalLowerBodyActivitySchema } from '../domain/profiles'
 import type { ExternalLowerBodyActivity } from '../domain/profiles'
 
@@ -8,6 +12,12 @@ import type { ExternalLowerBodyActivity } from '../domain/profiles'
 // so existing storage-layer imports keep working.
 export { externalLowerBodyActivitySchema }
 export type { ExternalLowerBodyActivity }
+export { volumeTierSchema }
+export type { VolumeTier }
+
+/** Whether a finished bout belongs to the hypertrophy tiers or optional skill work. */
+export const boutTrackSchema = z.enum(['hypertrophy', 'skill'])
+export type BoutTrack = z.infer<typeof boutTrackSchema>
 
 /**
  * Versioned storage records for the IndexedDB layer (task 2.3).
@@ -66,6 +76,10 @@ export const profileRecordSchema = z.object({
   name: nonEmptyString,
   /** External lower-body activity; defaults to 'normal' when unset. */
   externalLowerBodyActivity: externalLowerBodyActivitySchema.default('normal'),
+  /** Volume tier; defaults to 'middle' when unset (old profiles). */
+  volumeTier: volumeTierSchema.default('middle'),
+  /** Per-exercise current-level overrides; defaults to none. */
+  exerciseLevels: z.record(z.string().trim().min(1), z.string().trim().min(1)).default({}),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 })
@@ -87,8 +101,34 @@ export const boutRecordSchema = z.object({
   dailyCapOverride: z.boolean().optional(),
   /** Frozen rep/time target snapshot at log time, when known. */
   target: exerciseTargetSchema.optional(),
+  /** Tier the bout was logged under; absent on legacy (pre-tier) bouts. */
+  volumeTier: volumeTierSchema.optional(),
+  /** Hypertrophy or optional-skill work; absent on legacy bouts. */
+  track: boutTrackSchema.optional(),
+  /** True when finished with fewer than two working sets. */
+  partial: z.boolean().optional(),
 })
 export type BoutRecord = z.infer<typeof boutRecordSchema>
+
+/** Tier a bout was logged under, or `'legacy'` for pre-tier bouts. */
+export function boutTier(bout: { volumeTier?: VolumeTier }): VolumeTier | 'legacy' {
+  return bout.volumeTier === 'middle' || bout.volumeTier === 'complete'
+    ? bout.volumeTier
+    : 'legacy'
+}
+
+/** Track of a bout: hypertrophy, skill, or `'legacy'` for pre-tier bouts. */
+export function boutTrack(bout: { track?: BoutTrack; volumeTier?: VolumeTier }): BoutTrack | 'legacy' {
+  if (bout.track === 'hypertrophy' || bout.track === 'skill') return bout.track
+  return bout.volumeTier === undefined ? 'legacy' : 'hypertrophy'
+}
+
+/** True when a bout is partial (fewer than two working sets). */
+export function isPartialBoutRecord(
+  bout: Pick<BoutRecord, 'sets' | 'partial'>,
+): boolean {
+  return bout.partial === true || bout.sets.length < 2
+}
 
 export const sheetRecordSchema = z
   .object({
@@ -136,6 +176,8 @@ export interface ProfileInput {
   id: string
   name: string
   externalLowerBodyActivity?: ExternalLowerBodyActivity
+  volumeTier?: VolumeTier
+  exerciseLevels?: Readonly<Record<string, string>>
 }
 
 /** A finished bout as supplied by the caller; repository stamps the version. */
@@ -260,11 +302,26 @@ export function migrateProfile(raw: unknown): ProfileRecord | null {
   const id = stringField(raw, 'id')
   const name = stringField(raw, 'name')
   if (id === undefined || name === undefined) return null
+  const volumeTier = isVolumeTier(raw.volumeTier) ? raw.volumeTier : 'middle'
+  const exerciseLevels: Record<string, string> = {}
+  if (isRecord(raw.exerciseLevels)) {
+    for (const [exerciseId, levelId] of Object.entries(raw.exerciseLevels)) {
+      if (
+        exerciseId.trim() !== '' &&
+        typeof levelId === 'string' &&
+        levelId.trim() !== ''
+      ) {
+        exerciseLevels[exerciseId.trim()] = levelId.trim()
+      }
+    }
+  }
   const candidate = profileRecordSchema.safeParse({
     schemaVersion: SCHEMA_VERSION,
     id,
     name,
     externalLowerBodyActivity: activityFromLegacy(raw),
+    volumeTier,
+    exerciseLevels,
     createdAt: timestampField(raw, 'createdAt'),
     updatedAt: timestampField(raw, 'updatedAt'),
   })

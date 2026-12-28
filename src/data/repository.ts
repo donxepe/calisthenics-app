@@ -58,6 +58,10 @@ export class StorageRepository {
       id: input.id,
       name: input.name,
       externalLowerBodyActivity: input.externalLowerBodyActivity ?? 'normal',
+      volumeTier: input.volumeTier ?? existing?.volumeTier ?? 'middle',
+      exerciseLevels: input.exerciseLevels
+        ? { ...input.exerciseLevels }
+        : (existing?.exerciseLevels ?? {}),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     })

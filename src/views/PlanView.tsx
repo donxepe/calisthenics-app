@@ -3,6 +3,9 @@ import type { BoutRecord } from '../data/records'
 import type { StorageRepository } from '../data/repository'
 import {
   assessDay,
+  programWeeklyBouts,
+  programWeeklyWorkingSets,
+  type VolumeTier,
   type MuscleGroup,
   type WorkoutProgram,
 } from '../domain/plans'
@@ -17,7 +20,11 @@ import type {
   ProgressionBout,
   ProgressionLoggedSet,
 } from '../domain/progression'
-import { seedProgram } from '../domain/seedProgram'
+import {
+  EQUIPMENT_SUMMARY,
+  OPTIONAL_SKILL_EXERCISES,
+  seedProgram,
+} from '../domain/seedProgram'
 import DaySelector from './DaySelector'
 
 /**
@@ -25,8 +32,9 @@ import DaySelector from './DaySelector'
  * week of it should contain, and whether the last week matched.
  *
  * - Evidence cards: the rationale data in `domain/planView.ts`
- *   (minimum effective dose, RIR 1, compound bias, 6–8 rep default,
- *   warm-up taper, 8–12 week scale-up, experimental caveat).
+ *   (Middle/Complete tiers, RIR 1, compound bias, 6–8 rep default,
+ *   warm-up taper, regression ladders, optional skill work,
+ *   8–12 week volume review, experimental caveat).
  * - Weekly volume targets: planned working sets per muscle group
  *   against effective sets (RIR ≤ 2) completed in the trailing 7
  *   days.
@@ -54,6 +62,10 @@ export interface PlanViewProps {
   profileId: string
   /** Program to explain; defaults to the seed program. */
   program?: WorkoutProgram
+  /** Called when the user selects a volume tier. */
+  onTierChange?: (tier: VolumeTier) => void
+  /** Called when the user picks a current level for an exercise. */
+  onLevelChange?: (exerciseId: string, levelId: string) => void
   /** Day to select; defaults to the program's first day. */
   dayId?: string
   /** Called when the user selects a day. */
@@ -100,6 +112,9 @@ function toMicrodoseBout(
     exerciseId: bout.exerciseId,
     muscleGroups: muscleGroups ?? [],
     completedAt: bout.completedAt,
+    ...(bout.volumeTier !== undefined ? { volumeTier: bout.volumeTier } : {}),
+    ...(bout.track !== undefined ? { track: bout.track } : {}),
+    ...(bout.partial !== undefined ? { partial: bout.partial } : {}),
     sets: bout.sets.map((set): MicrodoseSet =>
       set.kind === 'reps'
         ? { kind: 'reps', reps: set.reps, rir: set.rir }
@@ -140,10 +155,15 @@ export default function PlanView({
   repository,
   profileId,
   program = seedProgram,
+  onTierChange,
+  onLevelChange,
   dayId,
   onDayChange,
   now,
 }: PlanViewProps) {
+  const [levelOverrides, setLevelOverrides] = useState<Record<string, string>>(
+    {},
+  )
   const [selectedDayId, setSelectedDayId] = useState<string | undefined>(
     () => dayId ?? program.days[0]?.id,
   )
@@ -195,6 +215,11 @@ export default function PlanView({
   const targets = weeklyVolumeTargets(program, microdoseBouts, referenceAt)
   const adherence = adherenceSummary(program, microdoseBouts, referenceAt)
   const trend = repTrendSummary(progressionBouts, referenceAt)
+  // Distinct exercises, first-appearance order, for the level picker.
+  const distinctExercises = program.days.flatMap((day) => day.exercises).filter(
+    (exercise, index, all) =>
+      all.findIndex((candidate) => candidate.id === exercise.id) === index,
+  )
 
   return (
     <section aria-labelledby="plan-heading" className="plan-view">
@@ -204,6 +229,100 @@ export default function PlanView({
       <p>
         {program.name} — why it works, what a week contains, and how it went.
       </p>
+      <p>
+        Six training days plus one rest day ·{' '}
+        {programWeeklyBouts(program)} bouts · {programWeeklyWorkingSets(program)}{' '}
+        working sets per week (two per bout).
+      </p>
+
+      <section aria-labelledby="tier-heading">
+        <h3 id="tier-heading">Volume tier</h3>
+        <div className="tier-selector">
+          {(['middle', 'complete'] as const).map((tier) => (
+            <button
+              key={tier}
+              type="button"
+              aria-pressed={program.volumeTier === tier}
+              onClick={() => onTierChange?.(tier)}
+            >
+              {tier === 'middle' ? 'Middle' : 'Complete'}
+            </button>
+          ))}
+        </div>
+        <p>
+          Active tier: {program.volumeTier === 'complete' ? 'Complete' : 'Middle'}
+          . Middle is 48 working sets per week; Complete is 72.
+        </p>
+        <div className="rest-day">
+          <button type="button" disabled aria-disabled="true">
+            Rest day
+          </button>{' '}
+          <span>
+            Rest day — no bouts planned. The rest day cannot start a bout.
+          </span>
+        </div>
+      </section>
+
+      <section aria-labelledby="level-picker-heading">
+        <h3 id="level-picker-heading">Current levels</h3>
+        <p>
+          Choose the current level for each exercise. Suggestions start from
+          these levels.
+        </p>
+        <ul className="level-picker">
+          {distinctExercises.map((exercise) => {
+            const selected =
+              levelOverrides[exercise.id] ?? exercise.ladder.currentLevelId
+            return (
+              <li key={exercise.id}>
+                <label htmlFor={`level-${exercise.id}`}>
+                  Current level for {exercise.name}
+                </label>{' '}
+                <select
+                  id={`level-${exercise.id}`}
+                  value={selected}
+                  onChange={(event) => {
+                    setLevelOverrides((previous) => ({
+                      ...previous,
+                      [exercise.id]: event.target.value,
+                    }))
+                    onLevelChange?.(exercise.id, event.target.value)
+                  }}
+                >
+                  {exercise.ladder.levels.map((level) => (
+                    <option key={level.id} value={level.id}>
+                      {level.name}
+                    </option>
+                  ))}
+                </select>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+
+      <section aria-labelledby="equipment-heading">
+        <h3 id="equipment-heading">Equipment</h3>
+        <ul>
+          {EQUIPMENT_SUMMARY.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="plan-skill-heading">
+        <h3 id="plan-skill-heading">Optional skill work</h3>
+        <p>
+          Optional skill exercises are separate from the 12-exercise
+          hypertrophy pool and do not count toward tier weekly volume,
+          adherence, or muscle-group targets.
+        </p>
+        <ul>
+          {OPTIONAL_SKILL_EXERCISES.map((exercise) => (
+            <li key={exercise.id}>{exercise.name} (skill)</li>
+          ))}
+        </ul>
+      </section>
 
       <section aria-labelledby="evidence-heading">
         <h3 id="evidence-heading">Why this works</h3>

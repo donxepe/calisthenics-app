@@ -5,6 +5,8 @@ import {
 } from './microdosing'
 import type { MuscleGroup, WorkoutProgram } from './plans'
 import { plannedWeeklyVolume } from './planView'
+import { exercisePoolById } from './seedProgram'
+import type { VolumeTier } from './plans'
 import {
   isLightBout,
   type ProgressionBout,
@@ -38,6 +40,8 @@ import {
  * repository rows straight through.
  */
 
+const WEEK_MS = 7 * 86_400_000
+
 export interface HistoryAddedLoad {
   value: number
   unit: 'kg' | 'lbs'
@@ -65,6 +69,41 @@ export interface HistoryBout {
   /** Epoch milliseconds when the bout finished. */
   completedAt: number
   sets: HistorySet[]
+  /** Tier the bout was logged under; absent on legacy bouts. */
+  volumeTier?: VolumeTier
+  /** Hypertrophy or optional-skill work; absent on legacy bouts. */
+  track?: 'hypertrophy' | 'skill'
+  /** True when finished with fewer than two working sets. */
+  partial?: boolean
+}
+
+/** Tier a history bout was logged under, or `'legacy'` for pre-tier bouts. */
+export function historyBoutTier(bout: { volumeTier?: VolumeTier }): VolumeTier | 'legacy' {
+  return bout.volumeTier === 'middle' || bout.volumeTier === 'complete'
+    ? bout.volumeTier
+    : 'legacy'
+}
+
+/** Track of a history bout, or `'legacy'` for pre-tier bouts. */
+export function historyBoutTrack(bout: { volumeTier?: VolumeTier; track?: 'hypertrophy' | 'skill' }): 'hypertrophy' | 'skill' | 'legacy' {
+  if (bout.track === 'skill') return 'skill'
+  if (bout.track === 'hypertrophy' || bout.volumeTier !== undefined) {
+    return 'hypertrophy'
+  }
+  return 'legacy'
+}
+
+/** True when a history bout is optional skill work. */
+export function isSkillBout(bout: HistoryBout): boolean {
+  return historyBoutTrack(bout) === 'skill'
+}
+
+/** Human-readable label for a bout's tier/track. */
+export function boutTierLabel(bout: HistoryBout): string {
+  const track = historyBoutTrack(bout)
+  if (track === 'skill') return 'Skill'
+  if (track === 'legacy') return 'Legacy minimum-dose'
+  return bout.volumeTier === 'complete' ? 'Complete' : 'Middle'
 }
 
 // ---------------------------------------------------------------------------
@@ -319,6 +358,12 @@ function muscleGroupsByExerciseId(
       }
     }
   }
+  // Fall back to the exercise pool (including optional skills and
+  // exercises the current program no longer schedules) so old bouts
+  // still resolve their muscle groups.
+  for (const [id, exercise] of exercisePoolById()) {
+    if (!byId.has(id)) byId.set(id, [...exercise.muscleTargets])
+  }
   return byId
 }
 
@@ -345,7 +390,7 @@ function toMicrodoseBout(
  * Weekly sets per muscle group from finished bouts in the trailing
  * seven days ending at `referenceAt`, against the program's planned
  * targets — the history-analytics view of the same numbers the plan
- * view reports (task 4.5).
+ * view reports.
  *
  * The window is the domain's trailing week: a bout exactly seven
  * days earlier is outside, future bouts never count. Only effective
@@ -353,6 +398,10 @@ function toMicrodoseBout(
  * volume, see `microdosing.ts`), counted per set, so a multi-set
  * bout contributes one per effective set. Every muscle group an
  * exercise targets is credited, matching the planned-target count.
+ * Only bouts logged under the program's tier count: optional skill
+ * bouts, legacy (pre-tier) bouts, and bouts from another tier are
+ * excluded from this tier's comparison. Partial bouts still
+ * contribute their effective sets.
  * Only muscle groups the program actually targets appear, in
  * canonical order; rows with zero completed sets still appear so a
  * short muscle is visible, not absent. Pure: deleting a bout
@@ -364,7 +413,12 @@ export function weeklyVolumeByMuscleGroup(
   referenceAt: number,
 ): WeeklyVolumeByMuscleGroup[] {
   const muscleGroups = muscleGroupsByExerciseId(program)
-  const microdoseBouts = bouts.map((bout) =>
+  const counted = bouts.filter(
+    (bout) =>
+      historyBoutTrack(bout) !== 'skill' &&
+      historyBoutTier(bout) === program.volumeTier,
+  )
+  const microdoseBouts = counted.map((bout) =>
     toMicrodoseBout(bout, muscleGroups.get(bout.exerciseId)),
   )
   return plannedWeeklyVolume(program).map((planned) => {
@@ -386,6 +440,60 @@ export function weeklyVolumeByMuscleGroup(
             : 'met',
     }
   })
+}
+
+export interface TierWeeklyVolume {
+  tier: VolumeTier
+  /** Trailing-week hypertrophy bouts logged under this tier. */
+  boutCount: number
+  rows: WeeklyVolumeByMuscleGroup[]
+}
+
+/**
+ * Weekly volume grouped by the tier each bout was logged under, so
+ * a mixed-tier trailing week is reported per tier instead of being
+ * aggregated against one target. Legacy bouts are excluded from
+ * every tier; skill bouts are excluded everywhere. Returns one
+ * entry per tier with at least one trailing-week bout.
+ */
+export function weeklyVolumeByTier(
+  bouts: readonly HistoryBout[],
+  programsByTier: Readonly<Record<VolumeTier, WorkoutProgram>>,
+  referenceAt: number,
+): TierWeeklyVolume[] {
+  const inWeek = (bout: HistoryBout): boolean =>
+    bout.completedAt <= referenceAt && bout.completedAt > referenceAt - WEEK_MS
+  return (['middle', 'complete'] as const).flatMap((tier) => {
+    const program = programsByTier[tier]
+    const tierBouts = bouts.filter(
+      (bout) =>
+        inWeek(bout) &&
+        historyBoutTier(bout) === tier &&
+        historyBoutTrack(bout) !== 'skill',
+    )
+    return tierBouts.length === 0 || program === undefined
+      ? []
+      : [
+          {
+            tier,
+            boutCount: tierBouts.length,
+            rows: weeklyVolumeByMuscleGroup(bouts, program, referenceAt),
+          },
+        ]
+  })
+}
+
+/** Trailing-week legacy (pre-tier) bouts, excluded from tier comparisons. */
+export function legacyBoutsInWeek(
+  bouts: readonly HistoryBout[],
+  referenceAt: number,
+): HistoryBout[] {
+  return bouts.filter(
+    (bout) =>
+      historyBoutTier(bout) === 'legacy' &&
+      bout.completedAt <= referenceAt &&
+      bout.completedAt > referenceAt - WEEK_MS,
+  )
 }
 
 // ---------------------------------------------------------------------------

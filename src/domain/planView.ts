@@ -1,6 +1,6 @@
 import {
   DEFAULT_RIR,
-  DEFAULT_WEEKLY_BOUTS,
+  WORKING_SETS_PER_BOUT,
   type MuscleGroup,
   type WorkoutProgram,
 } from './plans'
@@ -56,7 +56,7 @@ const WEEK_MS = 7 * 86_400_000
 // ---------------------------------------------------------------------------
 
 export interface EvidenceCard {
-  /** Stable id, e.g. `minimum-effective-dose`. */
+  /** Stable id, e.g. `middle-complete-tiers`. */
   id: string
   title: string
   body: string
@@ -67,46 +67,57 @@ export interface EvidenceCard {
  *
  * Every preserved programming principle from the proposal and the
  * `workout-plans` spec is covered exactly once, plus the
- * experimental caveat for the microdosing model. Wording keeps the
- * numbers the domain already encodes (2–3 bouts per exercise per
- * week, RIR 1, the 6–8 rep range, the 8–12 week review window) so
- * the cards cannot drift from the rules that enforce them.
+ * experimental caveat for the mini-bout model. Wording keeps the
+ * numbers the domain already encodes (Middle 48 / Complete 72 sets,
+ * two working sets per bout, RIR 1, the 6–8 rep range, the 8–12
+ * week review window) so the cards cannot drift from the rules that
+ * enforce them.
  */
 export const EVIDENCE_CARDS: readonly EvidenceCard[] = [
   {
-    id: 'minimum-effective-dose',
-    title: 'Minimum effective dose',
-    body: `The low weekly dose is the high-yield portion of the program, not a starting point to inflate. Each exercise is scheduled for ${DEFAULT_WEEKLY_BOUTS.min}–${DEFAULT_WEEKLY_BOUTS.max} bouts per week — one working set per bout, typically one bout per day on ${DEFAULT_WEEKLY_BOUTS.min}–${DEFAULT_WEEKLY_BOUTS.max} days. The daily ceiling of 2–4 sets per muscle group is a ceiling only, never a target.`,
+    id: 'middle-complete-tiers',
+    title: 'Middle and Complete tiers',
+    body: `Two six-day tiers, six training days plus one rest day. Middle schedules 4 two-set bouts per day and each hypertrophy exercise twice a week — 48 working sets. Complete schedules 6 two-set bouts per day and each exercise three times a week — 72 working sets. Every bout is one exercise with two working sets. The daily ceiling of 2–4 sets per muscle group is a ceiling only, never a target.`,
   },
   {
     id: 'rir-1-effort',
     title: 'Effort over volume — RIR 1',
-    body: `Every working set is hard: the target is RIR ${DEFAULT_RIR} (one rep in reserve), so each set carries a high effective-rep load without needing more sets. Only sets at RIR 2 or harder count as effective volume; easier sets are stored as practice and do not count toward daily or weekly volume.`,
+    body: `Every working set is hard: the target is RIR ${DEFAULT_RIR} (one rep in reserve), so each of the two sets in a bout carries a high effective-rep load. Only sets at RIR 2 or harder count as effective volume; easier sets are stored as practice and do not count toward daily or weekly volume.`,
   },
   {
     id: 'compound-bias',
     title: 'Compound bias',
-    body: "Multi-joint movements lead every day and outnumber isolation exercises. Isolations only fill muscle-group gaps that the day's multi-joint exercises do not cover, so the work stays on the movements that train several muscles at once.",
+    body: "Multi-joint movements lead every day and outnumber isolation exercises. Isolations only fill muscle-group gaps that the day's multi-joint exercises do not cover, or provide direct shoulder-health work, so the work stays on the movements that train several muscles at once.",
   },
   {
     id: 'sfr-6-8',
     title: '6–8 rep stimulus-to-fatigue default',
-    body: 'Dynamic exercises default to a 6–8 rep range at RIR 1: enough reps to accumulate stimulus before fatigue degrades technique, without chasing bodybuilding rep counts. When 6 reps are not possible, use an easier level instead of dropping below 6. Isometric exercises use hold-time targets instead of reps.',
+    body: 'Dynamic exercises default to a 6–8 rep range at RIR 1: enough reps to accumulate stimulus before fatigue degrades technique, without chasing bodybuilding rep counts. When 6 reps are not possible, use an easier level instead of dropping below 6. Eccentric regressions such as negative pull-ups use 3–5 reps with a slow-lowering cue. Isometric exercises use hold-time targets instead of reps.',
   },
   {
     id: 'warm-up-taper',
     title: 'Warm-up taper',
-    body: 'Warm-ups step up in intensity (light to moderate to heavy) and are reduced or omitted entirely when the movement pattern is already warm. Warm-up sets never count as working volume — the bout still has exactly one working set.',
+    body: 'Warm-ups step up in intensity (light to moderate to heavy) and are reduced or omitted entirely when the movement pattern is already warm. Warm-up sets never count as working volume — the bout still has exactly two working sets.',
+  },
+  {
+    id: 'regression-ladders',
+    title: 'Regression ladders',
+    body: 'Every exercise has an easier and a harder level. The pull-up ladder runs from dead hang through scapular pull, chair-assisted pull-up, and negative pull-up to pull-up and weighted pull-up, so the first pull-up is a step up, not a starting assumption. Choose the current level for each exercise in the plan view.',
+  },
+  {
+    id: 'optional-skill-work',
+    title: 'Optional skill work',
+    body: 'Front lever is optional skill work, shown separately from the 12-exercise hypertrophy pool. Skill bouts are logged for practice but do not count toward tier weekly volume, adherence, or muscle-group targets.',
   },
   {
     id: 'scale-up-8-12-weeks',
-    title: `Scale up only after ${VOLUME_REVIEW_MIN_WEEKS}–${VOLUME_REVIEW_MAX_WEEKS} weeks`,
-    body: `Volume grows only after roughly ${VOLUME_REVIEW_MIN_WEEKS}–${VOLUME_REVIEW_MAX_WEEKS} weeks without progress for a muscle group (default ${DEFAULT_VOLUME_REVIEW_WEEKS} weeks). The app may then suggest one extra weekly bout for that muscle or an extra training day — as an advisory only. Nothing changes without your confirmation, and a bout never gains extra sets.`,
+    title: `Volume review after ${VOLUME_REVIEW_MIN_WEEKS}–${VOLUME_REVIEW_MAX_WEEKS} weeks`,
+    body: `Volume is reviewed only after roughly ${VOLUME_REVIEW_MIN_WEEKS}–${VOLUME_REVIEW_MAX_WEEKS} weeks without progress for a muscle group (default ${DEFAULT_VOLUME_REVIEW_WEEKS} weeks). On Middle, the advisory is to move to Complete; on Complete, to review that muscle's exercise selection — as an advisory only. Nothing changes without your confirmation, and a bout never gains extra sets.`,
   },
   {
     id: 'experimental-caveat',
-    title: 'Experimental: microdosing is not proven',
-    body: "This model is an experiment. No trial has tested splitting a muscle's sets across bouts hours apart within the same day, and working sets at RIR 1 are self-reported. Frequency studies with equated volume look broadly similar, but that is not evidence for same-day splitting. The app therefore measures whether reps hold across the day and tracks planned-vs-completed adherence — it does not claim microdosing is equivalent to concentrated sessions.",
+    title: 'Experimental: two-set mini-bouts are not proven',
+    body: "This model is an experiment. Direct evidence exists for splitting a single-set bout across a day for strength and endurance, but the two-set mini-bout used here has not been tested for hypertrophy. Working sets at RIR 1 are self-reported. The app therefore measures whether reps hold across the day and tracks planned-vs-completed adherence — it does not claim two-set mini-bouts are equivalent to one-set fragmentation or to concentrated sessions.",
   },
 ]
 
@@ -116,7 +127,7 @@ export const EVIDENCE_CARDS: readonly EvidenceCard[] = [
 
 export interface PlannedWeeklyVolume {
   muscleGroup: MuscleGroup
-  /** Planned working sets: one per planned bout occurrence. */
+  /** Planned working sets: two per planned bout occurrence. */
   plannedSets: number
 }
 
@@ -130,11 +141,11 @@ export interface WeeklyVolumeTarget extends PlannedWeeklyVolume {
 
 /**
  * Planned working sets per muscle group for one week of the
- * program. Each day occurrence of an exercise counts as one planned
- * working set for every muscle group it targets, so an exercise
- * scheduled on 2–3 days contributes 2–3 planned sets to each of its
- * muscles. Only muscle groups the program actually targets appear,
- * in {@link MUSCLE_GROUP_ORDER}.
+ * program. Each day occurrence of an exercise counts as two planned
+ * working sets (one bout) for every muscle group it targets, so an
+ * exercise scheduled twice contributes 4 planned sets and three
+ * times contributes 6. Only muscle groups the program actually
+ * targets appear, in {@link MUSCLE_GROUP_ORDER}.
  */
 export function plannedWeeklyVolume(
   program: WorkoutProgram,
@@ -143,7 +154,10 @@ export function plannedWeeklyVolume(
   for (const day of program.days) {
     for (const exercise of day.exercises) {
       for (const muscleGroup of exercise.muscleTargets) {
-        counts.set(muscleGroup, (counts.get(muscleGroup) ?? 0) + 1)
+        counts.set(
+          muscleGroup,
+          (counts.get(muscleGroup) ?? 0) + WORKING_SETS_PER_BOUT,
+        )
       }
     }
   }
@@ -166,9 +180,14 @@ export function weeklyVolumeTargets(
   bouts: readonly MicrodoseBout[],
   referenceAt: number,
 ): WeeklyVolumeTarget[] {
+  const counted = bouts.filter(
+    (bout) =>
+      bout.track !== 'skill' &&
+      (bout.volumeTier === undefined || bout.volumeTier === program.volumeTier),
+  )
   return plannedWeeklyVolume(program).map((planned) => {
     const completedSets = countWeeklyEffectiveSets(
-      bouts,
+      counted,
       planned.muscleGroup,
       referenceAt,
     )
@@ -249,6 +268,15 @@ export function adherenceSummary(
   bouts: readonly MicrodoseBout[],
   referenceAt: number,
 ): AdherenceSummary {
+  // Partial bouts contribute effective volume but are not completed
+  // planned bouts; skill bouts and bouts logged under another tier
+  // are likewise excluded from this program's adherence.
+  const completed = bouts.filter(
+    (bout) =>
+      bout.partial !== true &&
+      bout.track !== 'skill' &&
+      (bout.volumeTier === undefined || bout.volumeTier === program.volumeTier),
+  )
   const seen = new Set<string>()
   const exercises: ExerciseAdherence[] = []
   let plannedBouts = 0
@@ -258,7 +286,7 @@ export function adherenceSummary(
       if (seen.has(exercise.id)) continue
       seen.add(exercise.id)
       const dose = weeklyDoseStatus(
-        bouts,
+        completed,
         exercise.id,
         referenceAt,
         exercise.weeklyBouts,
@@ -276,7 +304,7 @@ export function adherenceSummary(
       })
     }
   }
-  const completedBouts = bouts.filter((bout) =>
+  const completedBouts = completed.filter((bout) =>
     inTrailingWeek(bout.completedAt, referenceAt),
   ).length
   return {

@@ -1,4 +1,13 @@
 import { z } from 'zod'
+import {
+  DEFAULT_VOLUME_TIER,
+  resolveVolumeTier,
+  volumeTierSchema,
+} from './plans'
+import type { VolumeTier } from './plans'
+
+export { volumeTierSchema, DEFAULT_VOLUME_TIER, resolveVolumeTier }
+export type { VolumeTier }
 
 /**
  * Generic profiles (task 2.5).
@@ -10,6 +19,13 @@ import { z } from 'zod'
  * `normal`). The seed-plan variant a profile gets is derived from
  * that one setting (see `seedProgramForProfile` in `seedProgram.ts`),
  * never from a profile's name or id.
+ *
+ * A profile also carries a volume tier (`middle` / `complete`,
+ * defaulting to `middle`) and per-exercise current-level overrides
+ * (`exerciseLevels`, exercise id → level id). The tier and activity
+ * select the program; overrides set each exercise's current level,
+ * falling back to the plan level when an override is missing. Old
+ * profiles without these fields read as Middle with no overrides.
  *
  * This module is pure domain logic: no IndexedDB, no React, no
  * clock. Persistence lives in `src/data/profileManager.ts`, which
@@ -88,6 +104,10 @@ export interface CreateProfileInput {
   name: string
   /** Optional external lower-body activity; `normal` when omitted. */
   externalLowerBodyActivity?: ExternalLowerBodyActivity
+  /** Optional volume tier; `middle` when omitted. */
+  volumeTier?: VolumeTier
+  /** Optional per-exercise current-level overrides (exercise id → level id). */
+  exerciseLevels?: Readonly<Record<string, string>>
 }
 
 /** The validated, persistence-ready shape of a new profile. */
@@ -95,6 +115,8 @@ export interface ProfileDraft {
   id: string
   name: string
   externalLowerBodyActivity: ExternalLowerBodyActivity
+  volumeTier: VolumeTier
+  exerciseLevels: Record<string, string>
 }
 
 /**
@@ -115,9 +137,26 @@ export function createProfileDraft(
   const externalLowerBodyActivity = resolveExternalLowerBodyActivity(
     input.externalLowerBodyActivity,
   )
+  const volumeTier = resolveVolumeTier(input.volumeTier)
+  const exerciseLevels: Record<string, string> = {}
+  if (input.exerciseLevels !== undefined) {
+    for (const [exerciseId, levelId] of Object.entries(input.exerciseLevels)) {
+      if (
+        typeof exerciseId !== 'string' ||
+        exerciseId.trim() === '' ||
+        typeof levelId !== 'string' ||
+        levelId.trim() === ''
+      ) {
+        throw new RangeError(
+          'exerciseLevels entries must map a non-blank exercise id to a non-blank level id.',
+        )
+      }
+      exerciseLevels[exerciseId.trim()] = levelId.trim()
+    }
+  }
   const id = nextId(name).trim()
   if (id === '') {
     throw new RangeError('Generated profile id must not be blank.')
   }
-  return { id, name, externalLowerBodyActivity }
+  return { id, name, externalLowerBodyActivity, volumeTier, exerciseLevels }
 }

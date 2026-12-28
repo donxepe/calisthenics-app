@@ -45,13 +45,6 @@ Where a level supports added load, the system SHALL increase added load by one p
 - **WHEN** a bout hits the top of the range with added load
 - **THEN** the next suggestion raises the added load one plan increment and restarts at the minimum reps
 
-### Requirement: Dose-preserving progression
-The system SHALL change only reps, hold time, added load, or level when suggesting the next bout and SHALL NOT add sets; every bout remains one working set.
-
-#### Scenario: Target advance keeps one set
-- **WHEN** the suggestion advances a rep or time target
-- **THEN** the next bout still contains one working set
-
 ### Requirement: Deload and recovery fill
 The system SHALL detect a light day when the best bout is below 70% of the best set in the previous 7 days, ignore it for progression, and SHALL be able to generate a recovery day with at most half the planned bouts (rounded up) at easier levels.
 
@@ -64,8 +57,30 @@ The system SHALL detect a light day when the best bout is below 70% of the best 
 - **THEN** the fill shows at most half (rounded up) of the planned bouts at easier targets, flagged as recovery, and the next progression ignores it
 
 ### Requirement: Volume escalation review
-The system SHALL track per muscle group the last improvement in reps, hold time, added load, or level; after a configurable 8–12 week window (default 8) of logged training with no improvement, it SHALL present an advisory to add one weekly bout for that muscle group or an additional training day, and SHALL NOT change the plan without user confirmation.
+The system SHALL track per muscle group the last improvement in reps, hold time, added load, or level; after a configurable 8–12 week window (default 8) of logged training with no improvement, it SHALL present an advisory to move from Middle to Complete, or to review that muscle's exercise selection if already on Complete, and SHALL NOT change the plan without user confirmation.
 
 #### Scenario: Stalled muscle gets an advisory
-- **WHEN** a muscle group has 8 or more weeks of logged training with no rep, time, load, or level improvement
-- **THEN** the user sees an advisory for one extra weekly bout or an extra training day, and the plan changes only after confirmation
+- **WHEN** a muscle group has 8 or more weeks of logged training on Middle with no rep, time, load, or level improvement
+- **THEN** the user sees an advisory to move to Complete, and the plan changes only after confirmation
+
+#### Scenario: Stalled muscle on Complete
+- **WHEN** a muscle group has 8 or more weeks of logged training on Complete with no improvement
+- **THEN** the user sees an advisory to review that muscle's exercise selection, and the plan changes only after confirmation
+
+### Requirement: Two-set dose preservation
+The system SHALL change only reps, hold time, added load, or level when suggesting the next bout and SHALL NOT add working sets; every bout remains two working sets.
+
+#### Scenario: Target advance keeps two sets
+- **WHEN** the suggestion advances a rep or time target
+- **THEN** the next bout still contains two working sets
+
+### Requirement: Per-profile current levels
+The system SHALL let each profile select a current level for each exercise and SHALL use that profile level as the starting point for suggestions. When the profile has no selection, the system SHALL use the plan's current level.
+
+#### Scenario: A user starts at a regression
+- **WHEN** a user cannot do a full pull-up and sets the pull-up current level to chair-assisted
+- **THEN** suggestions start from chair-assisted and show the harder levels above it
+
+#### Scenario: Fall back to the plan level
+- **WHEN** a profile has no level selection for an exercise
+- **THEN** suggestions start from the plan's current level for that exercise

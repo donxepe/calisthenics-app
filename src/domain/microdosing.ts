@@ -4,14 +4,15 @@ import {
   WORKING_SETS_PER_BOUT,
   type MuscleGroup,
   type PlanExercise,
+  type VolumeTier,
 } from './plans'
 
 /**
  * Microdosing rules (task 3.5).
  *
- * Pure, framework-free domain logic for the distributed-volume model
- * in the microdosing spec: one working set per bout at RIR 1,
- * 2–3 bouts per exercise per week, a daily ceiling of 2–4 sets per
+ * Pure, framework-free domain logic for the distributed mini-bout model
+ * in the microdosing spec: two working sets per bout at RIR 1,
+ * a daily ceiling of 2–4 sets per
  * muscle group, ≥2 hours (configurable up to 4) between bouts of the
  * same muscle group, and effective volume counted only for sets at
  * RIR ≤ 2. Storage types are deliberately not imported here; the
@@ -52,6 +53,12 @@ export interface MicrodoseBout {
   /** Epoch milliseconds when the bout finished. */
   completedAt: number
   sets: MicrodoseSet[]
+  /** True when the bout was finished with fewer than two working sets. */
+  partial?: boolean
+  /** Tier the bout was logged under; absent on legacy bouts. */
+  volumeTier?: VolumeTier
+  /** Hypertrophy or optional-skill work; absent on legacy bouts. */
+  track?: 'hypertrophy' | 'skill'
 }
 
 const DAY_MS = 86_400_000
@@ -77,10 +84,12 @@ export const DAILY_CAP_MIN = 2
 export const DAILY_CAP_MAX = 4
 
 /**
- * Default daily ceiling. The conservative end of the 2–4 range:
- * callers may raise it up to {@link DAILY_CAP_MAX}, never above.
+ * Default daily ceiling: 4, the top of the 2–4 range. A single
+ * two-set bout already consumes two sets for each targeted muscle,
+ * so the ceiling defaults to the value that leaves room for one
+ * more bout; callers may lower it to {@link DAILY_CAP_MIN}.
  */
-export const DEFAULT_DAILY_CAP = DAILY_CAP_MIN
+export const DEFAULT_DAILY_CAP = DAILY_CAP_MAX
 
 /** Allowed range for a configured daily ceiling. */
 export const DAILY_CAP_RANGE = {
@@ -204,19 +213,28 @@ export function countEffectiveSetsForMuscle(
 }
 
 // ---------------------------------------------------------------------------
-// Dose: one working set per bout, 2–3 bouts per exercise per week
+// Dose: two working sets per bout
 // ---------------------------------------------------------------------------
 
-/** True when a bout has exactly one working set. */
-export function isOneWorkingSetBout(bout: MicrodoseBout): boolean {
+/** True when a bout has exactly two working sets. */
+export function isTwoWorkingSetBout(bout: MicrodoseBout): boolean {
   return bout.sets.length === WORKING_SETS_PER_BOUT
 }
 
-/** True when a bout is exactly one working set at RIR 1. */
+/** True when a bout is exactly two working sets with at least one at RIR 1. */
 export function isTargetBout(bout: MicrodoseBout): boolean {
   return (
     bout.sets.length === WORKING_SETS_PER_BOUT && bout.sets.some(isTargetRir)
   )
+}
+
+/**
+ * True when a bout is partial: explicitly flagged, or carrying fewer
+ * than two working sets. A partial bout still contributes its
+ * effective sets to volume but is not a completed planned bout.
+ */
+export function isPartialBout(bout: MicrodoseBout): boolean {
+  return bout.partial === true || bout.sets.length < WORKING_SETS_PER_BOUT
 }
 
 /** The weekly dose a plan exercise asks for, copied. */

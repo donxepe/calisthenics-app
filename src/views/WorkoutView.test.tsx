@@ -11,7 +11,7 @@ import {
   parseProgram,
   type WorkoutProgram,
 } from '../domain/plans'
-import { seedProgram } from '../domain/seedProgram'
+import { OPTIONAL_SKILL_EXERCISES, seedProgram } from '../domain/seedProgram'
 import { countWorkingVolume } from '../domain/workingVolume'
 import WorkoutView from './WorkoutView'
 
@@ -40,6 +40,7 @@ function renderWorkout(repo: ReturnType<typeof createRepository>) {
       repository={repo}
       profileId="athlete-1"
       program={seedProgram}
+      skillExercises={OPTIONAL_SKILL_EXERCISES}
     />,
   )
 }
@@ -65,11 +66,7 @@ function renderGuardWorkout(
  * current level that does not allow load, as a control.
  */
 function weightedProgram(): WorkoutProgram {
-  return parseProgram({
-    id: 'weighted-test',
-    name: 'Weighted Test',
-    days: [
-      {
+  const day =       {
         id: 'weighted-day',
         name: 'Weighted Day',
         exercises: [
@@ -106,7 +103,7 @@ function weightedProgram(): WorkoutProgram {
               policy: 'standard',
               sets: [{ kind: 'reps', amount: 4, intensity: 'light' }],
             },
-            workingSets: 1,
+            workingSets: 2,
             weeklyBouts: { min: 2, max: 3 },
           },
           {
@@ -146,7 +143,7 @@ function weightedProgram(): WorkoutProgram {
               policy: 'standard',
               sets: [{ kind: 'time', amount: 8, intensity: 'light' }],
             },
-            workingSets: 1,
+            workingSets: 2,
             weeklyBouts: { min: 2, max: 3 },
           },
           {
@@ -172,12 +169,22 @@ function weightedProgram(): WorkoutProgram {
               policy: 'standard',
               sets: [{ kind: 'time', amount: 8, intensity: 'light' }],
             },
-            workingSets: 1,
+            workingSets: 2,
             weeklyBouts: { min: 2, max: 3 },
           },
         ],
-      },
-    ],
+      };
+  return parseProgram({
+    id: 'weighted-test',
+    name: 'Weighted Test',
+    volumeTier: 'middle',
+    trainingDaysPerWeek: 6,
+    restDaysPerWeek: 1,
+    days: Array.from({ length: 6 }, (_, index) => ({
+      ...day,
+      id: `weighted-day-${index + 1}`,
+      name: `Weighted Day ${index + 1}`,
+    })),
   })
 }
 
@@ -191,22 +198,26 @@ function renderWeightedWorkout(
 }
 
 describe('WorkoutView', () => {
-  it("shows today's bouts, one working set each, from the first program day", async () => {
+  it("shows today's bouts, two working sets each, from the first Middle day", async () => {
     const { repo } = await openRepo()
     renderWorkout(repo)
 
     expect(
-      screen.getByRole('heading', { name: /today's bouts — day a/i }),
+      screen.getByRole('heading', { name: /today's bouts — middle day 1/i }),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Pull-Up' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Dip' })).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Front Lever' }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Calf Raise' })).toBeInTheDocument()
+    // Front lever is optional skill work, shown separately.
+    expect(screen.getByRole('heading', { name: 'Optional skill work' })).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Start bout: Pull-Up' }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/one working set per bout/i)).toBeInTheDocument()
+    expect(screen.getByText(/two working sets per bout/i)).toBeInTheDocument()
+    expect(screen.getByText(/tier: middle/i)).toBeInTheDocument()
+    expect(screen.getByText(/six training days plus one rest day/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rest day' })).toBeDisabled()
+    expect(screen.getByText(/rest day cannot start a bout/i)).toBeInTheDocument()
   })
 
   it('expands an exercise with movement type and tapered warm-ups displayed separately from working volume', async () => {
@@ -221,7 +232,7 @@ describe('WorkoutView', () => {
       screen.getByText(/targets: back, shoulders, biceps/i),
     ).toBeInTheDocument()
     expect(screen.getByText(/target: 6–8 reps at rir 1/i)).toBeInTheDocument()
-    expect(screen.getByText(/chest to bar/i)).toBeInTheDocument()
+    expect(screen.getByText(/chair or box/i)).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: 'Warm-ups' }),
     ).toBeInTheDocument()
@@ -246,11 +257,11 @@ describe('WorkoutView', () => {
     await user.click(screen.getByRole('button', { name: 'Expand Calf Raise' }))
     expect(screen.getByText(/movement type: isolation/i)).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Expand Front Lever' }))
-    expect(
-      screen.getByText(/target: 10–20 seconds at rir 1/i),
-    ).toBeInTheDocument()
-    expect(screen.getByText('8 seconds · light')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Middle Day 2' }))
+    await user.click(screen.getByRole('button', { name: 'Expand Dead Hang' }))
+    const deadHangDetails = document.getElementById('details-dead-hang')
+    expect(deadHangDetails?.textContent).toMatch(/target: 10–20 seconds at rir 1/i)
+    expect(deadHangDetails?.textContent).toMatch(/8 seconds · light/)
   })
 
   it('persists logging through a reload and restores it when the bout is started again', async () => {
@@ -445,15 +456,16 @@ describe('per-set inputs (task 4.2)', () => {
     })
   })
 
-  it('keeps one working set per bout: editing reps updates the single entry and keeps its load', async () => {
+  it('keeps two working-set entries: editing set 1 updates its entry and keeps its load', async () => {
     const { repo } = await openRepo()
     const user = userEvent.setup()
     renderWeightedWorkout(repo)
 
     await user.click(screen.getByRole('button', { name: 'Start bout: Dip' }))
+    await screen.findByRole('heading', { name: /Working set 1/ })
     expect(
-      screen.getAllByRole('heading', { name: 'Working set' }),
-    ).toHaveLength(1)
+      screen.getAllByRole('heading', { name: /Working set [12]/ }),
+    ).toHaveLength(2)
     expect(
       screen.queryByRole('button', { name: /add.*set/i }),
     ).not.toBeInTheDocument()
@@ -520,8 +532,8 @@ describe('suggestion placeholders and finish bout (task 4.3)', () => {
       id: 'prev-pullup',
       profileId: 'athlete-1',
       exerciseId: 'pullup',
-      dayId: 'day-a',
-      levelId: 'pullup',
+      dayId: 'middle-day-1',
+      levelId: 'chair-assisted-pullup',
       completedAt: 1_700_000_000_000,
       sets: [{ kind: 'reps', reps: 7, rir: 1 }],
       target: { kind: 'reps', minReps: 6, maxReps: 8 },
@@ -633,10 +645,13 @@ describe('suggestion placeholders and finish bout (task 4.3)', () => {
       expect(bouts[0]).toMatchObject({
         profileId: 'athlete-1',
         exerciseId: 'pullup',
-        dayId: 'day-a',
-        levelId: 'pullup',
+        dayId: 'middle-day-1',
+        levelId: 'chair-assisted-pullup',
         sets: [{ kind: 'reps', reps: 7, rir: 1 }],
         target: { kind: 'reps', minReps: 6, maxReps: 8 },
+        volumeTier: 'middle',
+        track: 'hypertrophy',
+        partial: true,
       })
       expect(bouts[0]?.completedAt).toBeGreaterThan(0)
       // The sheet was cleared, not left with the finished entry.
@@ -905,60 +920,65 @@ describe('interval guard and daily cap (task 4.4)', () => {
 })
 
 describe('day selection (task 4.6)', () => {
-  it('lists program days in order, selects the first by default, and switching changes the bout list', async () => {
+  it('lists six program days in order, selects the first by default, and switching changes the bout list', async () => {
     const { repo } = await openRepo()
     const user = userEvent.setup()
     renderWorkout(repo)
 
     const dayButtons = screen
-      .getAllByRole('button', { name: /^Day [ABC]$/ })
+      .getAllByRole('button', { name: /^Middle Day \d$/ })
       .map((button) => button.textContent)
-    expect(dayButtons).toEqual(['Day A', 'Day B', 'Day C'])
-    expect(screen.getByRole('button', { name: 'Day A' })).toHaveAttribute(
+    expect(dayButtons).toEqual([
+      'Middle Day 1',
+      'Middle Day 2',
+      'Middle Day 3',
+      'Middle Day 4',
+      'Middle Day 5',
+      'Middle Day 6',
+    ])
+    expect(screen.getByRole('button', { name: 'Middle Day 1' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(screen.getByRole('button', { name: 'Day A' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Middle Day 1' })).toHaveAttribute(
       'aria-current',
       'true',
     )
-    expect(screen.getByRole('button', { name: 'Day B' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Middle Day 2' })).toHaveAttribute(
       'aria-pressed',
       'false',
     )
 
-    await user.click(screen.getByRole('button', { name: 'Day B' }))
+    await user.click(screen.getByRole('button', { name: 'Middle Day 2' }))
     expect(
-      screen.getByRole('heading', { name: /today's bouts — day b/i }),
+      screen.getByRole('heading', { name: /today's bouts — middle day 2/i }),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Push-Up' })).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: 'Split Squat' }),
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Hanging Leg Raise' }),
-    ).toBeInTheDocument()
-    // Day A-only exercises are gone from the bout list.
+    expect(screen.getByRole('heading', { name: 'Dead Hang' })).toBeInTheDocument()
+    // Day 1-only exercises are gone from the bout list.
     expect(
       screen.queryByRole('heading', { name: 'Dip' }),
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('heading', { name: 'Hip Hinge' }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Day B' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Middle Day 2' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
 
-    await user.click(screen.getByRole('button', { name: 'Day C' }))
+    await user.click(screen.getByRole('button', { name: 'Middle Day 3' }))
     expect(
-      screen.getByRole('heading', { name: /today's bouts — day c/i }),
+      screen.getByRole('heading', { name: /today's bouts — middle day 3/i }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'Calf Raise' }),
+      screen.getByRole('heading', { name: 'Pike Push-Up' }),
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole('heading', { name: 'Front Lever' }),
+      screen.queryByRole('heading', { name: 'Calf Raise' }),
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('heading', { name: 'Bodyweight Squat' }),
@@ -970,7 +990,7 @@ describe('day selection (task 4.6)', () => {
     const user = userEvent.setup()
     renderWorkout(repo)
 
-    await user.click(screen.getByRole('button', { name: 'Day B' }))
+    await user.click(screen.getByRole('button', { name: 'Middle Day 2' }))
     await user.click(
       screen.getByRole('button', { name: 'Start bout: Push-Up' }),
     )
@@ -984,7 +1004,7 @@ describe('day selection (task 4.6)', () => {
       expect(bouts).toHaveLength(1)
       expect(bouts[0]).toMatchObject({
         exerciseId: 'pushup',
-        dayId: 'day-b',
+        dayId: 'middle-day-2',
       })
     })
   })
@@ -1004,14 +1024,14 @@ describe('day selection (task 4.6)', () => {
       ])
     })
 
-    // Pull-Up is on Day B too: the started bout stays on screen.
-    await user.click(screen.getByRole('button', { name: 'Day B' }))
+    // Pull-Up is on Middle Day 3 too: the started bout stays on screen.
+    await user.click(screen.getByRole('button', { name: 'Middle Day 3' }))
     expect(screen.getByLabelText('Reps')).toHaveValue(7)
     expect((await repo.getSheet('athlete-1', 'pullup')).entries).toEqual([
       { kind: 'reps', reps: 7, rir: 1 },
     ])
 
-    await user.click(screen.getByRole('button', { name: 'Day A' }))
+    await user.click(screen.getByRole('button', { name: 'Middle Day 1' }))
     expect(screen.getByLabelText('Reps')).toHaveValue(7)
   })
 
@@ -1020,7 +1040,8 @@ describe('day selection (task 4.6)', () => {
     const user = userEvent.setup()
     renderWorkout(repo)
 
-    // Hip Hinge is only on Days A and C.
+    // Hip Hinge is on Middle Days 3 and 6.
+    await user.click(screen.getByRole('button', { name: 'Middle Day 3' }))
     await user.click(
       screen.getByRole('button', { name: 'Start bout: Hip Hinge' }),
     )
@@ -1031,7 +1052,7 @@ describe('day selection (task 4.6)', () => {
       ])
     })
 
-    await user.click(screen.getByRole('button', { name: 'Day B' }))
+    await user.click(screen.getByRole('button', { name: 'Middle Day 2' }))
     expect(
       screen.queryByRole('heading', { name: 'Hip Hinge' }),
     ).not.toBeInTheDocument()
@@ -1040,7 +1061,7 @@ describe('day selection (task 4.6)', () => {
       { kind: 'reps', reps: 7, rir: 1 },
     ])
 
-    await user.click(screen.getByRole('button', { name: 'Day A' }))
+    await user.click(screen.getByRole('button', { name: 'Middle Day 3' }))
     expect(screen.getByLabelText('Reps')).toHaveValue(7)
   })
 })
@@ -1052,40 +1073,37 @@ describe('level switching (task 4.7)', () => {
     renderWorkout(repo)
 
     await user.click(screen.getByRole('button', { name: 'Expand Pull-Up' }))
-    expect(screen.getByText('Level: Pull-Up')).toBeInTheDocument()
+    expect(screen.getByText('Level: Chair-Assisted Pull-Up')).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Regression: Dead Hang' }),
+      screen.getByRole('button', { name: 'Regression: Scapular Pull' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Progression: Weighted Pull-Up' }),
+      screen.getByRole('button', { name: 'Progression: Negative Pull-Up' }),
     ).toBeInTheDocument()
 
     await user.click(
-      screen.getByRole('button', { name: 'Regression: Dead Hang' }),
+      screen.getByRole('button', { name: 'Regression: Scapular Pull' }),
     )
 
-    expect(screen.getByText('Level: Dead Hang')).toBeInTheDocument()
+    expect(screen.getByText('Level: Scapular Pull')).toBeInTheDocument()
     expect(
-      screen.getByText('Planned current level: Pull-Up'),
+      screen.getByText('Planned current level: Chair-Assisted Pull-Up'),
+    ).toBeInTheDocument()
+    const pullupDetails = document.getElementById('details-pullup')
+    expect(pullupDetails?.textContent).toMatch(/target: 10–20 seconds at rir 1/i)
+    expect(pullupDetails?.textContent).toMatch(/cue: hang and pull the scapulae down/i)
+    expect(
+      screen.getByRole('button', { name: 'Regression: Dead Hang' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/target: 10–20 seconds at rir 1/i),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/cue: hang tall, shoulders down/i),
-    ).toBeInTheDocument()
-    // At the ladder's bottom there is no further regression, and the
-    // next step back up is the plan's current level.
-    expect(
-      screen.queryByRole('button', { name: /^Regression:/ }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Progression: Pull-Up' }),
+      screen.getByRole('button', {
+        name: 'Progression: Chair-Assisted Pull-Up',
+      }),
     ).toBeInTheDocument()
     // The choice is stored on the sheet, so it survives a reload.
     await waitFor(async () => {
       expect((await repo.getSheet('athlete-1', 'pullup')).levelId).toBe(
-        'dead-hang',
+        'scapular-pull',
       )
     })
 
@@ -1114,6 +1132,12 @@ describe('level switching (task 4.7)', () => {
     renderWorkout(repo)
 
     await user.click(screen.getByRole('button', { name: 'Expand Pull-Up' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Progression: Negative Pull-Up' }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Progression: Pull-Up' }),
+    )
     await user.click(
       screen.getByRole('button', { name: 'Progression: Weighted Pull-Up' }),
     )
@@ -1186,11 +1210,11 @@ describe('level switching (task 4.7)', () => {
     // The bout is expanded and started: switching to the hold-based
     // regression must not carry the 7-rep entry into a seconds bout.
     await user.click(
-      screen.getByRole('button', { name: 'Regression: Dead Hang' }),
+      screen.getByRole('button', { name: 'Regression: Scapular Pull' }),
     )
     await waitFor(async () => {
       const sheet = await repo.getSheet('athlete-1', 'pullup')
-      expect(sheet.levelId).toBe('dead-hang')
+      expect(sheet.levelId).toBe('scapular-pull')
       expect(sheet.entries).toEqual([])
     })
     expect((screen.getByLabelText('Seconds') as HTMLInputElement).value).toBe(
@@ -1208,7 +1232,7 @@ describe('level switching (task 4.7)', () => {
       expect(bouts).toHaveLength(1)
       expect(bouts[0]).toMatchObject({
         exerciseId: 'pullup',
-        levelId: 'dead-hang',
+        levelId: 'scapular-pull',
         sets: [{ kind: 'time', seconds: 12, rir: 1 }],
       })
     })
@@ -1236,11 +1260,11 @@ describe('level switching (task 4.7)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Expand Pull-Up' }))
     await user.click(
-      screen.getByRole('button', { name: 'Regression: Dead Hang' }),
+      screen.getByRole('button', { name: 'Regression: Scapular Pull' }),
     )
     await waitFor(async () => {
       expect((await repo.getSheet('athlete-1', 'pullup')).levelId).toBe(
-        'dead-hang',
+        'scapular-pull',
       )
     })
 
@@ -1250,6 +1274,6 @@ describe('level switching (task 4.7)', () => {
       screen.getByRole('button', { name: 'Start bout: Pull-Up' }),
     )
     expect(await screen.findByLabelText('Seconds')).toBeInTheDocument()
-    expect(screen.getByText('Level: Dead Hang')).toBeInTheDocument()
+    expect(screen.getByText('Level: Scapular Pull')).toBeInTheDocument()
   })
 })

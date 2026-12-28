@@ -92,6 +92,8 @@ function profileRecord(
     id,
     name: `Name ${id}`,
     externalLowerBodyActivity: activity,
+    volumeTier: 'middle',
+    exerciseLevels: {},
     createdAt: 1000,
     updatedAt: 2000,
   }
@@ -156,6 +158,86 @@ describe('buildExport', () => {
     const parsed = parseBackup(serializeExport(backup))
     expect(parsed.profiles).toHaveLength(2)
     expect(parsed.bouts).toHaveLength(2)
+  })
+
+  it('round-trips tier, level overrides, and bout tier/track fields', async () => {
+    const { repo } = await openRepo()
+    await repo.saveProfile({
+      id: 'athlete-1',
+      name: 'Athlete One',
+      volumeTier: 'complete',
+      exerciseLevels: { pullup: 'scapular-pull' },
+    })
+    await repo.saveBout({
+      id: 'bout-1',
+      profileId: 'athlete-1',
+      exerciseId: 'pullup',
+      levelId: 'scapular-pull',
+      completedAt: 1_700_000_000_000,
+      sets: [
+        { kind: 'reps', reps: 8, rir: 1 },
+        { kind: 'reps', reps: 7, rir: 1 },
+      ],
+      volumeTier: 'complete',
+      track: 'hypertrophy',
+      partial: false,
+    })
+    await repo.saveBout({
+      id: 'bout-2',
+      profileId: 'athlete-1',
+      exerciseId: 'front-lever',
+      levelId: 'front-lever',
+      completedAt: 1_700_000_100_000,
+      sets: [{ kind: 'time', seconds: 12, rir: 1 }],
+      volumeTier: 'complete',
+      track: 'skill',
+      partial: true,
+    })
+
+    const backup = await buildExport(repo, FIXED_MS)
+    expect(backup.profiles[0]).toMatchObject({
+      volumeTier: 'complete',
+      exerciseLevels: { pullup: 'scapular-pull' },
+    })
+    const parsed = parseBackup(serializeExport(backup))
+    expect(parsed.profiles[0]?.volumeTier).toBe('complete')
+    expect(parsed.profiles[0]?.exerciseLevels).toEqual({
+      pullup: 'scapular-pull',
+    })
+    expect(parsed.bouts.find((bout) => bout.id === 'bout-1')).toMatchObject({
+      volumeTier: 'complete',
+      track: 'hypertrophy',
+    })
+    expect(parsed.bouts.find((bout) => bout.id === 'bout-2')).toMatchObject({
+      track: 'skill',
+      partial: true,
+    })
+  })
+
+  it('imports old backups without tier fields as Middle with no overrides', async () => {
+    const { repo } = await openRepo()
+    const report = await importBackup(repo, {
+      appId: APP_ID,
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: '2026-01-05T08:00:00.000Z',
+      profiles: [
+        {
+          schemaVersion: SCHEMA_VERSION,
+          id: 'legacy-1',
+          name: 'Legacy',
+          externalLowerBodyActivity: 'low',
+          createdAt: 1000,
+          updatedAt: 2000,
+        },
+      ],
+      sheets: [],
+      bouts: [],
+    })
+    expect(report.profilesAdded).toBe(1)
+    expect(await repo.getProfile('legacy-1')).toMatchObject({
+      volumeTier: 'middle',
+      exerciseLevels: {},
+    })
   })
 })
 

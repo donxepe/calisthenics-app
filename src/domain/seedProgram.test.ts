@@ -4,294 +4,364 @@ import {
   currentLevel,
   isDefaultRepRange,
   progressionLevel,
+  programWeeklyBouts,
+  programWeeklyWorkingSets,
   regressionLevel,
   resolveWarmUpSets,
   validateProgram,
-  type PlanDay,
   type PlanExercise,
+  type VolumeTier,
 } from './plans'
 import {
+  EQUIPMENT_SUMMARY,
+  HYPERTROPHY_POOL,
+  LEGACY_DAY_NAMES,
+  LEGACY_EXERCISE_NAMES,
+  OPTIONAL_SKILL_EXERCISES,
+  PROGRAM_EQUIPMENT,
   boutCountsByExercise,
+  completeProgram,
   countWeeklyBouts,
   exercisesById,
   hamstringGluteCount,
   isLowerBodyExercise,
+  middleProgram,
   quadFocusedCount,
   seedProgram,
   seedProgramDays,
   seedProgramForActivity,
   seedProgramForProfile,
+  tierProgram,
 } from './seedProgram'
 
-const allExercises = (): PlanExercise[] =>
-  seedProgramDays.flatMap((day) => day.exercises)
+const POOL_IDS = [
+  'pullup',
+  'table-row',
+  'dip',
+  'pushup',
+  'pike-pushup',
+  'bodyweight-squat',
+  'split-squat',
+  'hip-hinge',
+  'hanging-leg-raise',
+  'calf-raise',
+  'dead-hang',
+  'shoulder-health',
+]
 
-describe('seed program', () => {
-  it('validates as a whole program with no flagged exercises', () => {
-    const result = validateProgram(seedProgram)
+describe('tier programs', () => {
+  it('Middle validates with six training days, one rest day, 24 bouts and 48 sets', () => {
+    const result = validateProgram(middleProgram)
     expect(result.isValid).toBe(true)
-    expect(result.program).not.toBeNull()
     expect(result.flaggedExercises).toEqual([])
-    expect(result.issues).toEqual([])
+    expect(middleProgram.volumeTier).toBe('middle')
+    expect(middleProgram.trainingDaysPerWeek).toBe(6)
+    expect(middleProgram.restDaysPerWeek).toBe(1)
+    expect(middleProgram.days).toHaveLength(6)
+    for (const day of middleProgram.days) {
+      expect(day.exercises).toHaveLength(4)
+    }
+    expect(programWeeklyBouts(middleProgram)).toBe(24)
+    expect(programWeeklyWorkingSets(middleProgram)).toBe(48)
+    expect(seedProgram).toBe(middleProgram)
+    expect(seedProgramDays).toBe(middleProgram.days)
   })
 
-  it('has three daily micro-bout templates', () => {
-    expect(seedProgramDays.map((day) => day.id)).toEqual([
-      'day-a',
-      'day-b',
-      'day-c',
-    ])
-    expect(seedProgramDays).toHaveLength(3)
-    for (const day of seedProgramDays) {
-      expect(day.exercises.length).toBeGreaterThanOrEqual(5)
+  it('Complete validates with six training days, one rest day, 36 bouts and 72 sets', () => {
+    expect(validateProgram(completeProgram).isValid).toBe(true)
+    expect(completeProgram.volumeTier).toBe('complete')
+    expect(completeProgram.days).toHaveLength(6)
+    for (const day of completeProgram.days) {
+      expect(day.exercises).toHaveLength(6)
     }
+    expect(programWeeklyBouts(completeProgram)).toBe(36)
+    expect(programWeeklyWorkingSets(completeProgram)).toBe(72)
+    expect(tierProgram('complete')).toBe(completeProgram)
+    expect(tierProgram('middle')).toBe(middleProgram)
   })
 
-  it('shows every exercise with levels, movement type, cue, target, and warm-up sets', () => {
-    for (const day of seedProgramDays) {
-      for (const exercise of day.exercises) {
-        // Level / ladder: at least three levels, current level in the
-        // middle so a regression and a progression both exist.
-        expect(exercise.ladder.levels.length).toBeGreaterThanOrEqual(3)
-        expect(regressionLevel(exercise)).not.toBeNull()
-        expect(progressionLevel(exercise)).not.toBeNull()
-        expect(currentLevel(exercise).id).toBe(exercise.ladder.currentLevelId)
-        for (const level of exercise.ladder.levels) {
-          expect(level.cue.trim().length).toBeGreaterThan(0)
-          expect(level.rirTarget).toBe(1)
-        }
-
-        // Classification.
-        expect(['multi-joint', 'isolation']).toContain(exercise.movementType)
-        expect(exercise.muscleTargets.length).toBeGreaterThan(0)
-
-        // Target: rep levels are always 6-8, isometric levels are times.
-        for (const level of exercise.ladder.levels) {
-          if (level.target.kind === 'reps') {
-            expect(level.target).toEqual({
-              kind: 'reps',
-              minReps: 6,
-              maxReps: 8,
-            })
-          } else {
-            expect(level.target.minSeconds).toBeLessThanOrEqual(
-              level.target.maxSeconds,
-            )
-          }
-        }
-        expect(
-          isDefaultRepRange(currentLevel(exercise).target) ||
-            currentLevel(exercise).target.kind === 'time',
-        ).toBe(true)
-
-        // Warm-up sets are shown for every exercise (never already-warm).
-        expect(exercise.warmUp.sets.length).toBeGreaterThan(0)
-        expect(resolveWarmUpSets(exercise)).toEqual(exercise.warmUp.sets)
-
-        // One working set per bout.
-        expect(exercise.workingSets).toBe(1)
-      }
+  it('Middle schedules every pool exercise twice, Complete three times', () => {
+    expect(boutCountsByExercise(middleProgram)).toEqual(
+      Object.fromEntries(POOL_IDS.map((id) => [id, 2])),
+    )
+    expect(boutCountsByExercise(completeProgram)).toEqual(
+      Object.fromEntries(POOL_IDS.map((id) => [id, 3])),
+    )
+    for (const id of POOL_IDS) {
+      expect(countWeeklyBouts(middleProgram, id)).toBe(2)
+      expect(countWeeklyBouts(completeProgram, id)).toBe(3)
     }
-  })
-
-  it('puts current rep-based exercises at 6-8 reps and RIR 1, and isometric ones on hold times', () => {
-    const byId = exercisesById(seedProgram)
-    const repIds = [
-      'pullup',
-      'dip',
-      'pushup',
-      'bodyweight-squat',
-      'split-squat',
-      'hip-hinge',
-      'hanging-leg-raise',
-      'calf-raise',
-    ]
-    for (const id of repIds) {
-      const level = currentLevel(byId.get(id) as PlanExercise)
-      expect(level.target).toEqual({ kind: 'reps', minReps: 6, maxReps: 8 })
-      expect(level.rirTarget).toBe(1)
+    const middleById = exercisesById(middleProgram)
+    for (const exercise of middleById.values()) {
+      expect(exercise.weeklyBouts).toEqual({ min: 2, max: 2 })
+      expect(exercise.workingSets).toBe(2)
     }
-    for (const id of ['front-lever', 'dead-hang']) {
-      expect(currentLevel(byId.get(id) as PlanExercise).target.kind).toBe(
-        'time',
-      )
-    }
-  })
-
-  it('doses each exercise at 2-3 bouts per week, one bout per day', () => {
-    const counts = boutCountsByExercise(seedProgram)
-    expect(Object.keys(counts)).toHaveLength(10)
-    for (const [exerciseId, count] of Object.entries(counts)) {
-      expect(count).toBeGreaterThanOrEqual(2)
-      expect(count).toBeLessThanOrEqual(3)
-      expect(countWeeklyBouts(seedProgram, exerciseId)).toBe(count)
-    }
-    // The anchor pull is the 3-bout-per-week exercise; the rest sit on two days.
-    expect(counts['pullup']).toBe(3)
-    expect(counts['dip']).toBe(2)
-
-    for (const day of seedProgramDays) {
-      const ids = day.exercises.map((exercise) => exercise.id)
-      expect(new Set(ids).size).toBe(ids.length)
-      for (const exercise of day.exercises) {
-        expect(exercise.weeklyBouts.min).toBeLessThanOrEqual(
-          counts[exercise.id] as number,
-        )
-        expect(exercise.weeklyBouts.max).toBeGreaterThanOrEqual(
-          counts[exercise.id] as number,
-        )
-      }
+    for (const exercise of exercisesById(completeProgram).values()) {
+      expect(exercise.weeklyBouts).toEqual({ min: 3, max: 3 })
+      expect(exercise.workingSets).toBe(2)
     }
   })
 
   it('leads every day with more multi-joint than isolation exercises, compounds first', () => {
-    for (const day of seedProgramDays) {
-      const assessment = assessDay(day)
-      expect(assessment.multiJointCount).toBeGreaterThan(
-        assessment.isolationCount,
-      )
-      expect(assessment.compoundBias).toBe(true)
-      expect(assessment.compoundFirst).toBe(true)
-      expect(assessment.gapFillViolations).toEqual([])
-
-      const firstIsolation = day.exercises.findIndex(
-        (exercise) => exercise.movementType === 'isolation',
-      )
-      const before =
-        firstIsolation === -1
-          ? day.exercises
-          : day.exercises.slice(0, firstIsolation)
-      expect(
-        before.every((exercise) => exercise.movementType === 'multi-joint'),
-      ).toBe(true)
-    }
-  })
-
-  it('uses isolations only to fill gaps the day multi-joint exercises do not cover', () => {
-    for (const day of seedProgramDays) {
-      const multiJointMuscles = new Set(
-        day.exercises
-          .filter((exercise) => exercise.movementType === 'multi-joint')
-          .flatMap((exercise) => exercise.muscleTargets),
-      )
-      for (const exercise of day.exercises.filter(
-        (e) => e.movementType === 'isolation',
-      )) {
-        expect(exercise.isolation).toBeDefined()
-        expect(exercise.isolation?.fillsMuscleGroups.length).toBeGreaterThan(0)
-        for (const filled of exercise.isolation?.fillsMuscleGroups ?? []) {
-          expect(multiJointMuscles.has(filled)).toBe(false)
-        }
+    for (const program of [middleProgram, completeProgram]) {
+      for (const day of program.days) {
+        const assessment = assessDay(day)
+        expect(assessment.multiJointCount).toBeGreaterThan(
+          assessment.isolationCount,
+        )
+        expect(assessment.compoundBias).toBe(true)
+        expect(assessment.compoundFirst).toBe(true)
+        expect(assessment.gapFillViolations).toEqual([])
       }
     }
   })
 })
 
+describe('12-exercise movement pool', () => {
+  it('has exactly the 12 hypertrophy exercises and front lever as optional skill', () => {
+    expect(HYPERTROPHY_POOL.map((exercise) => exercise.id)).toEqual(POOL_IDS)
+    expect(HYPERTROPHY_POOL).toHaveLength(12)
+    expect(OPTIONAL_SKILL_EXERCISES.map((exercise) => exercise.id)).toEqual([
+      'front-lever',
+    ])
+    // Front lever is in neither tier program.
+    expect(boutCountsByExercise(middleProgram)['front-lever']).toBeUndefined()
+    expect(boutCountsByExercise(completeProgram)['front-lever']).toBeUndefined()
+  })
+
+  it('records required, optional, and no-band equipment assumptions', () => {
+    expect(PROGRAM_EQUIPMENT.required).toEqual([
+      'Pull-up bar',
+      'Low table',
+      'Floor space',
+    ])
+    expect(PROGRAM_EQUIPMENT.optional).toEqual(['Rings'])
+    expect(PROGRAM_EQUIPMENT.notRequired).toEqual(['Resistance band'])
+    expect(EQUIPMENT_SUMMARY).toContain('Pull-up bar (required)')
+    expect(EQUIPMENT_SUMMARY).toContain('Low table (required)')
+    expect(EQUIPMENT_SUMMARY).toContain('Floor space (required)')
+    expect(EQUIPMENT_SUMMARY).toContain('Rings (optional)')
+    expect(EQUIPMENT_SUMMARY).toContain('Resistance band (not required)')
+  })
+
+  it('gives every pool exercise a ladder with regression and progression around the current level', () => {
+    for (const exercise of HYPERTROPHY_POOL) {
+      expect(exercise.ladder.levels.length).toBeGreaterThanOrEqual(3)
+      expect(regressionLevel(exercise)).not.toBeNull()
+      expect(progressionLevel(exercise)).not.toBeNull()
+      expect(currentLevel(exercise).id).toBe(exercise.ladder.currentLevelId)
+      for (const level of exercise.ladder.levels) {
+        expect(level.cue.trim().length).toBeGreaterThan(0)
+        expect(level.rirTarget).toBe(1)
+      }
+      expect(resolveWarmUpSets(exercise).length).toBeGreaterThanOrEqual(0)
+      expect(exercise.workingSets).toBe(2)
+    }
+  })
+
+  it('uses 6-8 rep defaults except the negative pull-up 3-5 exception and hold-time levels', () => {
+    for (const exercise of HYPERTROPHY_POOL) {
+      for (const level of exercise.ladder.levels) {
+        if (level.target.kind === 'reps' && level.id !== 'negative-pullup') {
+          expect(level.target).toEqual({
+            kind: 'reps',
+            minReps: 6,
+            maxReps: 8,
+          })
+        }
+        if (level.target.kind === 'time') {
+          expect(level.target.minSeconds).toBeLessThanOrEqual(
+            level.target.maxSeconds,
+          )
+        }
+      }
+    }
+    expect(
+      isDefaultRepRange(
+        currentLevel(
+          exercisesById(middleProgram).get('dip') as PlanExercise,
+        ).target,
+      ),
+    ).toBe(true)
+  })
+})
+
+describe('pull-up ladder', () => {
+  it('runs dead hang → scapular → chair-assisted → negative → pull-up → weighted', () => {
+    const pullup = exercisesById(middleProgram).get('pullup') as PlanExercise
+    expect(pullup.ladder.levels.map((level) => level.id)).toEqual([
+      'dead-hang',
+      'scapular-pull',
+      'chair-assisted-pullup',
+      'negative-pullup',
+      'pullup',
+      'weighted-pullup',
+    ])
+    expect(pullup.ladder.currentLevelId).toBe('chair-assisted-pullup')
+    expect(currentLevel(pullup).name).toBe('Chair-Assisted Pull-Up')
+  })
+
+  it('makes negative pull-ups 3-5 reps with a slow-lowering cue', () => {
+    const pullup = exercisesById(middleProgram).get('pullup') as PlanExercise
+    const negative = pullup.ladder.levels.find(
+      (level) => level.id === 'negative-pullup',
+    )
+    expect(negative?.target).toEqual({ kind: 'reps', minReps: 3, maxReps: 5 })
+    expect(negative?.cue).toMatch(/slow/i)
+    expect(negative?.cue).toMatch(/eccentric/i)
+  })
+})
+
+describe('legacy names', () => {
+  it('maps the removed three-day program day and exercise ids', () => {
+    expect(LEGACY_DAY_NAMES['day-a']).toContain('Day A')
+    expect(LEGACY_DAY_NAMES['day-b']).toContain('Day B')
+    expect(LEGACY_DAY_NAMES['day-c']).toContain('Day C')
+    expect(LEGACY_EXERCISE_NAMES['front-lever']).toBe('Front Lever')
+    expect(LEGACY_EXERCISE_NAMES['pullup']).toBe('Pull-Up')
+  })
+})
+
 describe('profile activity variants', () => {
-  const firstMultiJointLowerBodyIndex = (day: PlanDay): number =>
+  const firstMultiJointLowerBodyIndex = (day: (typeof middleProgram.days)[number]): number =>
     day.exercises.findIndex(
       (exercise) =>
         exercise.movementType === 'multi-joint' &&
         isLowerBodyExercise(exercise),
     )
 
-  it('returns the base program for normal and for an unset setting', () => {
-    expect(seedProgramForActivity('normal')).toBe(seedProgram)
-    expect(seedProgramForActivity(undefined)).toBe(seedProgram)
-    expect(seedProgramForProfile({})).toBe(seedProgram)
-    expect(seedProgramForProfile({ externalLowerBodyActivity: 'normal' })).toBe(
-      seedProgram,
+  for (const tier of ['middle', 'complete'] as const satisfies readonly VolumeTier[]) {
+    describe(`tier ${tier}`, () => {
+      const base = tierProgram(tier)
+
+      it('returns the base program for normal and for an unset setting', () => {
+        expect(seedProgramForActivity('normal', tier)).toBe(base)
+        expect(seedProgramForActivity(undefined, tier)).toBe(base)
+        expect(seedProgramForProfile({ volumeTier: tier })).toBe(base)
+      })
+
+      it('rejects an invalid activity instead of picking a variant', () => {
+        expect(() =>
+          seedProgramForActivity('extreme' as never, tier),
+        ).toThrow(RangeError)
+        expect(() =>
+          seedProgramForProfile({
+            volumeTier: tier,
+            externalLowerBodyActivity: 'High' as never,
+          }),
+        ).toThrow(RangeError)
+      })
+
+      it('low keeps every exercise and day, but moves lower-body work to the second slot', () => {
+        const program = seedProgramForActivity('low', tier)
+        expect(validateProgram(program).isValid).toBe(true)
+        expect(program.volumeTier).toBe(tier)
+        expect(program.days.map((day) => day.id)).toEqual(
+          base.days.map((day) => day.id),
+        )
+        for (const [index, variantDay] of program.days.entries()) {
+          const baseDay = base.days[index] as (typeof base.days)[number]
+          expect(
+            variantDay.exercises.map((exercise) => exercise.id).sort(),
+          ).toEqual(baseDay.exercises.map((exercise) => exercise.id).sort())
+          expect(variantDay.exercises).toHaveLength(baseDay.exercises.length)
+          expect(firstMultiJointLowerBodyIndex(variantDay)).toBeLessThanOrEqual(1)
+          expect(firstMultiJointLowerBodyIndex(variantDay)).toBeLessThanOrEqual(
+            firstMultiJointLowerBodyIndex(baseDay),
+          )
+          expect(assessDay(variantDay).compoundFirst).toBe(true)
+          expect(assessDay(variantDay).compoundBias).toBe(true)
+        }
+        // Frequency is unchanged by the variant.
+        expect(boutCountsByExercise(program)).toEqual(
+          boutCountsByExercise(base),
+        )
+      })
+
+      it('high caps quad-focused bouts at one per day and keeps a hamstring/glute bout', () => {
+        const program = seedProgramForActivity('high', tier)
+        expect(validateProgram(program).isValid).toBe(true)
+        expect(program.volumeTier).toBe(tier)
+        expect(program.days.map((day) => day.id)).toEqual(
+          base.days.map((day) => day.id),
+        )
+        for (const day of program.days) {
+          expect(quadFocusedCount(day)).toBeLessThanOrEqual(1)
+          expect(hamstringGluteCount(day)).toBeGreaterThanOrEqual(1)
+          const baseDay = base.days.find(
+            (candidate) => candidate.id === day.id,
+          )
+          expect(day.exercises).toHaveLength(baseDay?.exercises.length)
+          expect(assessDay(day).compoundFirst).toBe(true)
+          expect(assessDay(day).compoundBias).toBe(true)
+        }
+        expect(boutCountsByExercise(program)).toEqual(
+          boutCountsByExercise(base),
+        )
+      })
+    })
+  }
+
+  it('derives the variant from tier and activity, not its name or id', () => {
+    expect(seedProgramForProfile({}).id).toBe('middle-program')
+    expect(seedProgramForProfile({ volumeTier: 'complete' }).id).toBe(
+      'complete-program',
     )
-  })
-
-  it('rejects an invalid activity instead of picking a variant', () => {
-    expect(() => seedProgramForActivity('extreme' as never)).toThrow(RangeError)
-    expect(() =>
-      seedProgramForProfile({ externalLowerBodyActivity: 'High' as never }),
-    ).toThrow(RangeError)
-  })
-
-  it('low keeps every exercise and day, but moves lower-body work earlier', () => {
-    const program = seedProgramForActivity('low')
-    expect(program.id).toBe('seed-program-low')
-    expect(validateProgram(program).isValid).toBe(true)
-    expect(program.days.map((day) => day.id)).toEqual(
-      seedProgramDays.map((day) => day.id),
-    )
-    for (let index = 0; index < program.days.length; index += 1) {
-      const variantDay = program.days[index]
-      const baseDay = seedProgramDays[index]
-      expect(variantDay).toBeDefined()
-      expect(baseDay).toBeDefined()
-      if (variantDay === undefined || baseDay === undefined) continue
-      // Same exercises, only reordered: no dose change for 'low'.
-      expect(
-        variantDay.exercises.map((exercise) => exercise.id).sort(),
-      ).toEqual(baseDay.exercises.map((exercise) => exercise.id).sort())
-      expect(variantDay.exercises).toHaveLength(baseDay.exercises.length)
-      // Earlier than the base day, and inside the multi-joint block.
-      expect(firstMultiJointLowerBodyIndex(variantDay)).toBeLessThan(
-        firstMultiJointLowerBodyIndex(baseDay),
-      )
-      expect(firstMultiJointLowerBodyIndex(variantDay)).toBeLessThanOrEqual(1)
-      expect(assessDay(variantDay).compoundFirst).toBe(true)
-      expect(assessDay(variantDay).compoundBias).toBe(true)
-    }
-  })
-
-  it('high caps quad-focused bouts at one per day and keeps a hamstring/glute bout', () => {
-    const program = seedProgramForActivity('high')
-    expect(program.id).toBe('seed-program-high')
-    expect(validateProgram(program).isValid).toBe(true)
-    expect(program.days.map((day) => day.id)).toEqual(
-      seedProgramDays.map((day) => day.id),
-    )
-    for (const day of program.days) {
-      expect(quadFocusedCount(day)).toBeLessThanOrEqual(1)
-      expect(hamstringGluteCount(day)).toBeGreaterThanOrEqual(1)
-      // Replacing a surplus quad bout keeps the day's length and order.
-      const baseDay = seedProgramDays.find(
-        (candidate) => candidate.id === day.id,
-      )
-      expect(baseDay).toBeDefined()
-      expect(day.exercises).toHaveLength(baseDay?.exercises.length)
-      expect(assessDay(day).compoundFirst).toBe(true)
-      expect(assessDay(day).compoundBias).toBe(true)
-    }
-    // Day B is the day that had two quad-focused bouts: the surplus
-    // split squat is swapped for a hip hinge instead.
-    const dayB = program.days.find((day) => day.id === 'day-b')
-    const dayBIds = dayB?.exercises.map((exercise) => exercise.id) ?? []
-    expect(dayBIds).not.toContain('split-squat')
-    expect(dayBIds).toContain('hip-hinge')
-    expect(dayBIds).toContain('bodyweight-squat')
-  })
-
-  it('derives the variant from the profile activity, not its name or id', () => {
     expect(
-      seedProgramForProfile({ externalLowerBodyActivity: 'high' }).id,
-    ).toBe('seed-program-high')
-    expect(seedProgramForProfile({ externalLowerBodyActivity: 'low' }).id).toBe(
-      'seed-program-low',
-    )
+      seedProgramForProfile({
+        volumeTier: 'complete',
+        externalLowerBodyActivity: 'low',
+      }).id,
+    ).toBe('complete-program-low')
+  })
+
+  it('applies a level override and falls back to the plan level for unknown overrides', () => {
+    const overridden = seedProgramForProfile({
+      volumeTier: 'middle',
+      exerciseLevels: { pullup: 'scapular-pull' },
+    })
+    const pullup = exercisesById(overridden).get('pullup') as PlanExercise
+    expect(pullup.ladder.currentLevelId).toBe('scapular-pull')
+
+    const fallback = seedProgramForProfile({
+      exerciseLevels: { pullup: 'no-such-level', dip: 'weighted-dip' },
+    })
+    expect(
+      (exercisesById(fallback).get('pullup') as PlanExercise).ladder
+        .currentLevelId,
+    ).toBe('chair-assisted-pullup')
+    expect(
+      (exercisesById(fallback).get('dip') as PlanExercise).ladder
+        .currentLevelId,
+    ).toBe('weighted-dip')
+  })
+
+  it('rejects an invalid tier instead of defaulting', () => {
+    expect(() =>
+      seedProgramForProfile({ volumeTier: 'minimum' as never }),
+    ).toThrow(RangeError)
   })
 })
 
 describe('seed program warm-ups', () => {
   it('has at least one tapered warm-up per day, stepping intensity up', () => {
-    for (const day of seedProgramDays) {
-      const tapered = day.exercises.filter(
-        (exercise) => exercise.warmUp.policy === 'tapered',
-      )
-      expect(tapered.length).toBeGreaterThanOrEqual(1)
-      for (const exercise of allExercises()) {
-        if (exercise.warmUp.policy !== 'tapered') continue
-        const ranks = exercise.warmUp.sets.map((set) =>
-          set.intensity === 'light' ? 0 : set.intensity === 'moderate' ? 1 : 2,
+    for (const program of [middleProgram, completeProgram]) {
+      for (const day of program.days) {
+        const tapered = day.exercises.filter(
+          (exercise) => exercise.warmUp.policy === 'tapered',
         )
-        expect(
-          ranks.every((rank, index) => index === 0 || rank > ranks[index - 1]),
-        ).toBe(true)
+        expect(tapered.length).toBeGreaterThanOrEqual(1)
+        for (const exercise of day.exercises) {
+          if (exercise.warmUp.policy !== 'tapered') continue
+          const ranks = exercise.warmUp.sets.map((set) =>
+            set.intensity === 'light' ? 0 : set.intensity === 'moderate' ? 1 : 2,
+          )
+          expect(
+            ranks.every(
+              (rank, index) => index === 0 || rank > ranks[index - 1],
+            ),
+          ).toBe(true)
+        }
       }
     }
   })

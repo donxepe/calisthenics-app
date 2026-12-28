@@ -8,6 +8,7 @@ import {
   type MuscleGroup,
   type PlanDay,
   type PlanExercise,
+  type VolumeTier,
   type WorkoutProgram,
 } from './plans'
 
@@ -72,7 +73,7 @@ import {
  *   next suggestion offers the next level at its starting target
  *   (its own range, restarted from the bottom); at the top of the
  *   ladder there is no next level, so the suggestion holds.
- * - Every suggestion is exactly one working set; progression only
+ * - Every suggestion is exactly two working sets; progression only
  *   ever moves reps, hold time, added load, or level.
  *
  * Which target a bout is judged against: its frozen `target`
@@ -147,7 +148,7 @@ export interface BoutSuggestion {
   target: ExerciseTarget
   /** Only set on `load-step` suggestions: the next suggested load. */
   addedLoad?: AddedLoadValue
-  /** Always one working set — progression never adds sets. */
+/** Always two working sets — progression never adds sets. */
   workingSets: typeof WORKING_SETS_PER_BOUT
   rirTarget: number
   reason: SuggestionReason
@@ -676,7 +677,7 @@ export interface RecoveryBout {
   /** The easier level the bout is pitched at. */
   levelId: string
   target: ExerciseTarget
-  /** Always one working set; recovery never adds sets. */
+  /** Always two working sets; recovery never adds sets. */
   workingSets: typeof WORKING_SETS_PER_BOUT
   rirTarget: number
   /** Recovery bouts carry no added load. */
@@ -1135,16 +1136,18 @@ export function trackAllMuscleGroupsProgress(
   )
 }
 
-/** One way to answer a {@link VolumeAdvisory}: exactly one extra weekly bout. */
-export type VolumeAdvisoryOption = 'extra-weekly-bout' | 'extra-training-day'
+/** How to answer a {@link VolumeAdvisory}, by tier. */
+export type VolumeAdvisoryOption =
+  | 'move-to-complete'
+  | 'review-exercise-selection'
 
 /**
- * An advisory — never a plan change. A stalled muscle group is
- * offered exactly one extra weekly bout of volume, either as one
- * extra weekly bout for an exercise targeting it, or as one extra
- * training day carrying one such bout. Applying either option is
- * the caller's decision, gated by confirmation in
- * {@link applyVolumeAdvisory}; this object alone changes nothing.
+ * An advisory — never a plan change. A stalled muscle group on
+ * Middle is advised to move to Complete; on Complete, to review
+ * that muscle's exercise selection. Applying the advisory is the
+ * caller's decision, gated by confirmation in
+ * {@link applyVolumeAdvisory}; this object alone changes nothing,
+ * and a bout never gains extra sets.
  */
 export interface VolumeAdvisory {
   muscleGroup: MuscleGroup
@@ -1154,7 +1157,9 @@ export interface VolumeAdvisory {
   lastBoutAt: number
   /** Whole weeks since the last improvement (or baseline). */
   weeksWithoutImprovement: number
-  /** The two options, in presentation order. */
+  /** Tier the advisory was judged under. */
+  tier: VolumeTier
+  /** The single recommended option for this tier. */
   options: VolumeAdvisoryOption[]
   /** Always true: advisories never change a plan on their own. */
   requiresConfirmation: true
@@ -1163,6 +1168,7 @@ export interface VolumeAdvisory {
 /** The advisory for a stalled group, or null when the group is not stalled. */
 export function buildVolumeAdvisory(
   progress: MuscleGroupProgress,
+  tier: VolumeTier = 'middle',
 ): VolumeAdvisory | null {
   if (
     progress.status !== 'stalled' ||
@@ -1178,7 +1184,11 @@ export function buildVolumeAdvisory(
     lastImprovementAt: progress.lastImprovementAt,
     lastBoutAt: progress.lastBoutAt,
     weeksWithoutImprovement: progress.weeksSinceLastImprovement,
-    options: ['extra-weekly-bout', 'extra-training-day'],
+    tier,
+    options:
+      tier === 'complete'
+        ? ['review-exercise-selection']
+        : ['move-to-complete'],
     requiresConfirmation: true,
   }
 }
@@ -1190,9 +1200,11 @@ export function volumeAdvisoryForMuscleGroup(
   muscleGroup: MuscleGroup,
   asOf: number,
   windowWeeks: number = DEFAULT_VOLUME_REVIEW_WEEKS,
+  tier: VolumeTier = 'middle',
 ): VolumeAdvisory | null {
   return buildVolumeAdvisory(
     trackMuscleGroupProgress(exercises, bouts, muscleGroup, asOf, windowWeeks),
+    tier,
   )
 }
 
@@ -1214,6 +1226,7 @@ export function reviewMuscleGroupProgress(
   bouts: readonly ProgressionBout[],
   asOf: number,
   windowWeeks: number = DEFAULT_VOLUME_REVIEW_WEEKS,
+  tier: VolumeTier = 'middle',
 ): VolumeReview {
   const groups = trackAllMuscleGroupsProgress(
     exercises,
@@ -1226,7 +1239,7 @@ export function reviewMuscleGroupProgress(
     windowWeeks,
     groups,
     advisories: groups.flatMap((group) => {
-      const advisory = buildVolumeAdvisory(group)
+      const advisory = buildVolumeAdvisory(group, tier)
       return advisory === null ? [] : [advisory]
     }),
   }
@@ -1236,72 +1249,25 @@ export function reviewMuscleGroupProgress(
  * Apply a confirmed advisory, or leave the plan untouched.
  *
  * Without confirmation this returns `program` itself — the same
- * reference, not a copy — so no code path can change the plan by
- * accident. With confirmation it returns a new program carrying
- * exactly one extra weekly bout for the advisory's muscle group:
- * `extra-weekly-bout` adds the first exercise targeting the group
- * to the first day that does not already carry it (preserving the
- * compound-first ordering: multi-joint bouts go before the first
- * isolation), while `extra-training-day` appends a new day holding
- * that one exercise. When no day can take an extra bout of the
- * candidate exercise (every day already carries it) or no exercise
- * targets the group, confirmation alone cannot invent one, so the
- * program is returned unchanged. The input program is never
- * mutated; callers can re-validate the result with
- * {@link validateProgram} from `plans`.
+ * reference, not a copy. With confirmation, `move-to-complete`
+ * returns the caller-supplied Complete program (tier switching is a
+ * profile-level decision, so the target program is passed in rather
+ * than invented here); without a target program, or for
+ * `review-exercise-selection` (a manual review, not a plan edit),
+ * the program is returned unchanged. The input program is never
+ * mutated.
  */
 export function applyVolumeAdvisory(
   program: WorkoutProgram,
   advisory: VolumeAdvisory,
   option: VolumeAdvisoryOption,
   confirmed: boolean,
+  nextProgram?: WorkoutProgram,
 ): WorkoutProgram {
+  void advisory
   if (!confirmed) return program
-
-  const candidate = program.days
-    .flatMap((day) => day.exercises)
-    .find((exercise) => exercise.muscleTargets.includes(advisory.muscleGroup))
-  if (candidate === undefined) return program
-
-  if (option === 'extra-training-day') {
-    const baseId = `volume-review-${advisory.muscleGroup}`
-    let dayId = baseId
-    let suffix = 2
-    while (program.days.some((day) => day.id === dayId)) {
-      dayId = `${baseId}-${suffix}`
-      suffix += 1
-    }
-    return {
-      ...program,
-      days: [
-        ...program.days,
-        {
-          id: dayId,
-          name: `Volume Review (${advisory.muscleGroup})`,
-          exercises: [candidate],
-        },
-      ],
-    }
+  if (option === 'move-to-complete' && nextProgram !== undefined) {
+    return nextProgram
   }
-
-  const dayIndex = program.days.findIndex(
-    (day) => !day.exercises.some((exercise) => exercise.id === candidate.id),
-  )
-  if (dayIndex === -1) return program
-  const day = program.days[dayIndex] as PlanDay
-  const firstIsolationIndex = day.exercises.findIndex(
-    (exercise) => exercise.movementType === 'isolation',
-  )
-  const insertAt =
-    candidate.movementType === 'multi-joint' && firstIsolationIndex !== -1
-      ? firstIsolationIndex
-      : day.exercises.length
-  const exercises = [...day.exercises]
-  exercises.splice(insertAt, 0, candidate)
-  return {
-    ...program,
-    days: program.days.map((current, index) =>
-      index === dayIndex ? { ...current, exercises } : current,
-    ),
-  }
+  return program
 }
