@@ -17,18 +17,18 @@
 
 ## 4. One-time external setup
 
-- [ ] 4.1 Create `tag:ci` in Tailscale admin, create an OAuth client with the writable `auth_keys` scope scoped to `tag:ci`, and add an ACL permitting `tag:ci` to reach only `192.168.1.3` (the PVE host's LAN address via the OPNsense subnet route); verify the ACL is present in the admin console and the OAuth client lists `tag:ci` in its permitted tags
-- [ ] 4.2 Generate a dedicated ed25519 keypair for CI, install the public key in the PVE host's `root` `authorized_keys`, and verify an SSH login as `root@192.168.1.3` with the private key succeeds; the tailnet-route path is proven by the first deploy run (5.1)
-- [ ] 4.3 Set GitHub repository secrets `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, and `DEPLOY_SSH_KEY` (no repository variables needed — `deploy.sh` defaults to `root@192.168.1.3`); verify the secrets appear in the repository settings (values masked)
+- [x] 4.1 Create `tag:ci` in Tailscale admin, create an OAuth client with the writable `auth_keys` scope scoped to `tag:ci`, and add an ACL permitting `tag:ci` to reach only `192.168.1.3` (the PVE host's LAN address via the OPNsense subnet route); verify the ACL is present in the admin console and the OAuth client lists `tag:ci` in its permitted tags
+- [x] 4.2 Generate a dedicated ed25519 keypair for CI, install the public key in the PVE host's `root` `authorized_keys`, and verify an SSH login as `root@192.168.1.3` with the private key succeeds; the tailnet-route path is proven by the first deploy run (5.1)
+- [x] 4.3 Set GitHub repository secrets `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, and `DEPLOY_SSH_KEY` (no repository variables needed — `deploy.sh` defaults to `root@192.168.1.3`); verify the secrets appear in the repository settings (values masked)
 - [x] 4.4 Document the auto-deploy setup and day-to-day operation in `docs/deploy.md` (prerequisites, secrets/vars, how a deploy is triggered, how to re-run manually, failure/rollback behavior); verify every command named in the docs matches the workflows and script as landed
 
 ## 5. Integration verification
 
-- [ ] 5.1 Push to `main` and confirm `deploy.yml` runs: verify job passes, deploy job joins the tailnet, `scripts/deploy.sh` swaps `current` to a new release, the in-CT HTTPS check passes, and the run reports success
-- [ ] 5.2 Confirm the ephemeral `tag:ci` node is absent from `tailscale status` after the run completes
-- [ ] 5.3 Trigger a manual `workflow_dispatch` run and confirm it deploys `main` through the same verify-gated path without a new commit
-- [ ] 5.4 Run `./scripts/deploy.sh` locally with no environment overrides and confirm it still deploys over the LAN address as before
-- [ ] 5.5 Confirm a push to a non-`main` branch runs verification only and produces no deploy run
+- [x] 5.1 Push to `main` and confirm `deploy.yml` runs: verify job passes, deploy job joins the tailnet, `scripts/deploy.sh` swaps `current` to a new release, the in-CT HTTPS check passes, and the run reports success
+- [x] 5.2 Confirm the ephemeral `tag:ci` node is absent from `tailscale status` after the run completes
+- [x] 5.3 Trigger a manual `workflow_dispatch` run and confirm it deploys `main` through the same verify-gated path without a new commit
+- [x] 5.4 Run `./scripts/deploy.sh` locally with no environment overrides and confirm it still deploys over the LAN address as before
+- [x] 5.5 Confirm a push to a non-`main` branch runs verification only and produces no deploy run
 
 ## Workflow follow-up
 
