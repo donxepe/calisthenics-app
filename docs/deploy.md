@@ -55,6 +55,43 @@ and verifies the HTTPS entry point serves the shell and `sw.js`. If the
 verify step fails, the script exits non-zero and repoints `current`
 back at the previous release automatically.
 
+## Auto-deploy (GitHub Actions)
+
+Pushes to `main` deploy automatically: `.github/workflows/deploy.yml` runs
+the shared `verify.yml` suite first, and only on green does a `deploy` job
+join the tailnet as an ephemeral `tag:ci` node and run `scripts/deploy.sh`
+against the PVE host over the OPNsense subnet route. Deploys are serialized
+(`concurrency: deploy-main`) and a failed HTTPS verify rolls back to the
+previous release, same as a local deploy. Pushes to other branches run
+verification only. Re-run a deploy manually from the Actions tab
+(**Deploy → Run workflow**) — it deploys the current `main` through the
+same verify-gated path without a new commit.
+
+One-time setup (done once, not per deploy):
+
+1. Confirm OPNsense advertises `192.168.1.0/24` as a Tailscale subnet
+   route (already on). The deploy runner accepts routes, so it reaches
+   the PVE host at its LAN address `root@192.168.1.3` over the tailnet —
+   no Tailscale install on the PVE host needed.
+2. Tailscale admin: create `tag:ci`; create an OAuth client with the
+   writable `auth_keys` scope scoped to `tag:ci`; add an ACL permitting
+   `tag:ci` to reach only `192.168.1.3`.
+3. Dedicated deploy keypair (ed25519, distinct from interactive login
+   keys): public key in the PVE host's `root` `authorized_keys`, private
+   key stored as the `DEPLOY_SSH_KEY` secret.
+4. GitHub repository secrets:
+
+   | Name | Value |
+   | --- | --- |
+   | `TS_OAUTH_CLIENT_ID` | OAuth client ID from step 2 |
+   | `TS_OAUTH_SECRET` | OAuth client secret from step 2 |
+   | `DEPLOY_SSH_KEY` | Private key from step 3 |
+
+   Set them with `gh secret set <name>`.
+
+The local `./scripts/deploy.sh` path is unchanged and still works over
+the LAN (defaults: `root@192.168.1.3`, CT 116).
+
 ## Rollback
 
 Releases are never deleted by the deploy script. To roll back, repoint
@@ -85,5 +122,7 @@ npm run build && npm run verify:offline
   without it `tailscaled` fails to start.
 - The stale `calisthenics` Tailscale node (old Debian CT) can be removed
   in the Tailscale admin console; the live node is `calisthenics-1`.
-- Automated deployment on merge to `main` is a separate follow-up change
-  (`auto-deploy-on-main`).
+- Auto-deploy (see above) uses `tailscale/github-action@v4` with an
+  OAuth client scoped to `tag:ci`; the OAuth secret is a long-lived
+  credential, so rotate it on suspicion and prefer workload identity
+  federation (OIDC) as a later hardening step.
