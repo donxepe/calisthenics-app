@@ -12,7 +12,7 @@
 
 ## 3. Deploy workflow
 
-- [x] 3.1 Create `.github/workflows/deploy.yml` triggered on `push` to `main` and `workflow_dispatch`, with a `verify` job calling `verify.yml` and a `deploy` job (`needs: verify`) that joins the tailnet via `tailscale/github-action@v4` (`oauth-client-id`, `oauth-secret`, `tags: tag:ci`, `args: --accept-routes`, `ping: 192.168.1.3`), rebuilds with `npm ci && npm run build`, and runs `scripts/deploy.sh` (default `PVE=root@192.168.1.3` via the OPNsense subnet route) with `DEPLOY_SSH_KEY` from secrets; verify the file parses as YAML
+- [x] 3.1 Create `.github/workflows/deploy.yml` triggered on `push` to `main` and `workflow_dispatch`, with a `verify` job calling `verify.yml` and a `deploy` job (`needs: verify`) that joins the tailnet via `tailscale/github-action@v4` (`oauth-client-id`, `oauth-secret`, `tags: tag:ci`, `ping: 192.168.1.3` (the action accepts subnet routes by default)), rebuilds with `npm ci && npm run build`, and runs `scripts/deploy.sh` (default `PVE=root@192.168.1.3` via the OPNsense subnet route) with `DEPLOY_SSH_KEY` from secrets; verify the file parses as YAML
 - [x] 3.2 Add `concurrency: { group: deploy-main, cancel-in-progress: false }` to the deploy job and `permissions: contents: read` to the workflow; verify by inspecting the parsed YAML that the deploy job declares the concurrency group and the verify job is a prerequisite
 
 ## 4. One-time external setup
