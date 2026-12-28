@@ -53,17 +53,22 @@ describe('PlanView', () => {
       screen.getByRole('heading', { name: 'Why this works' }),
     ).toBeInTheDocument()
     for (const title of [
-      'Minimum effective dose',
+      'Middle and Complete tiers',
       'Effort over volume — RIR 1',
       'Compound bias',
       '6–8 rep stimulus-to-fatigue default',
       'Warm-up taper',
-      'Scale up only after 8–12 weeks',
-      'Experimental: microdosing is not proven',
+      'Regression ladders',
+      'Optional skill work',
+      'Volume review after 8–12 weeks',
+      'Experimental: two-set mini-bouts are not proven',
     ]) {
-      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
+      expect(
+        screen.getAllByRole('heading', { name: title }).length,
+      ).toBeGreaterThan(0)
     }
-    expect(screen.getByText(/2–3 bouts per week/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/48 working sets/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/72 working sets/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/RIR 2 or harder/i).length).toBeGreaterThan(0)
     expect(
       screen.getByText(/multi-joint movements lead every day/i),
@@ -71,12 +76,8 @@ describe('PlanView', () => {
     expect(screen.getByText(/6–8 rep range at RIR 1/i)).toBeInTheDocument()
     expect(screen.getByText(/already warm/i)).toBeInTheDocument()
     expect(screen.getByText(/advisory only/i)).toBeInTheDocument()
-    expect(
-      screen.getByText(/no trial has tested splitting/i),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/does not claim microdosing is equivalent/i),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/two-set mini-bout.*not been tested/i)).toBeInTheDocument()
+    expect(screen.getByText(/does not claim two-set mini-bouts are equivalent/i)).toBeInTheDocument()
   })
 
   it('shows weekly volume targets against effective completions', async () => {
@@ -85,32 +86,33 @@ describe('PlanView', () => {
       id: 'dip-1',
       profileId: 'athlete-1',
       exerciseId: 'dip',
-      dayId: 'day-a',
+      dayId: 'middle-day-1',
       levelId: 'dip',
       completedAt: NOW - DAY_MS,
       sets: [{ kind: 'reps', reps: 7, rir: 1 }],
+      volumeTier: 'middle',
+      track: 'hypertrophy',
     })
     // Practice set (RIR 4): completed bout, not effective volume.
     await repo.saveBout({
       id: 'dip-2',
       profileId: 'athlete-1',
       exerciseId: 'dip',
-      dayId: 'day-a',
+      dayId: 'middle-day-1',
       levelId: 'dip',
       completedAt: NOW - 2 * DAY_MS,
       sets: [{ kind: 'reps', reps: 7, rir: 4 }],
+      volumeTier: 'middle',
+      track: 'hypertrophy',
     })
     renderPlan(repo)
 
-    // Back is planned 7 sets (pull-up x3 + front lever x2 +
-    // hip hinge x2); only the dip completion does not touch it,
-    // so its completed count stays 0 in this fixture. Use the
-    // chest row instead: one effective dip completion, one
-    // practice set excluded.
+    // Use the chest row: one effective dip completion, one
+    // practice set excluded. Middle chest is planned 12 sets.
     const chestRow = (await screen.findByText('chest')).closest('li')
     expect(chestRow).not.toBeNull()
     expect(chestRow).toHaveTextContent(
-      'Planned: 4 sets · Completed: 1 sets (below target)',
+      'Planned: 12 sets · Completed: 1 sets (below target)',
     )
     expect(screen.getByText('back')).toBeInTheDocument()
   })
@@ -121,30 +123,34 @@ describe('PlanView', () => {
       id: 'pullup-1',
       profileId: 'athlete-1',
       exerciseId: 'pullup',
-      dayId: 'day-a',
-      levelId: 'pullup',
+      dayId: 'middle-day-1',
+      levelId: 'chair-assisted-pullup',
       completedAt: NOW - DAY_MS,
       sets: [{ kind: 'reps', reps: 10, rir: 1 }],
+      volumeTier: 'middle',
+      track: 'hypertrophy',
     })
     await repo.saveBout({
       id: 'pullup-2',
       profileId: 'athlete-1',
       exerciseId: 'pullup',
-      dayId: 'day-a',
-      levelId: 'pullup',
+      dayId: 'middle-day-1',
+      levelId: 'chair-assisted-pullup',
       completedAt: NOW - DAY_MS + 3_600_000,
       sets: [{ kind: 'reps', reps: 7, rir: 1 }],
+      volumeTier: 'middle',
+      track: 'hypertrophy',
     })
     renderPlan(repo)
 
     expect(
-      await screen.findByText(/overall: 2 of 21 planned bouts completed/i),
+      await screen.findByText(/overall: 2 of 24 planned bouts completed/i),
     ).toBeInTheDocument()
     expect(
       screen.getByText(/reps are falling across the day/i),
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/planned: 3 bouts · completed: 2 bouts \(within dose/i),
+      screen.getByText(/planned: 2 bouts · completed: 2 bouts \(within dose/i),
     ).toBeInTheDocument()
   })
 
@@ -154,10 +160,12 @@ describe('PlanView', () => {
       id: 'pullup-1',
       profileId: 'athlete-1',
       exerciseId: 'pullup',
-      dayId: 'day-a',
-      levelId: 'pullup',
+      dayId: 'middle-day-1',
+      levelId: 'chair-assisted-pullup',
       completedAt: NOW - DAY_MS,
       sets: [{ kind: 'reps', reps: 8, rir: 1 }],
+      volumeTier: 'middle',
+      track: 'hypertrophy',
     })
     renderPlan(repo)
 
@@ -165,7 +173,7 @@ describe('PlanView', () => {
       await screen.findByText(/reps are holding across the day/i),
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/overall: 1 of 21 planned bouts completed/i),
+      screen.getByText(/overall: 1 of 24 planned bouts completed/i),
     ).toBeInTheDocument()
   })
 
@@ -176,11 +184,15 @@ describe('PlanView', () => {
     expect(
       await screen.findByRole('heading', { name: 'Program days' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Day A' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Day B' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Day C' })).toBeInTheDocument()
-    // Day A: 5 multi-joint, 2 isolation.
-    expect(screen.getByText('5 multi-joint · 2 isolation')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Middle Day 1' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Middle Day 2' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Middle Day 6' })).toBeInTheDocument()
+    // Middle Day 1: 3 multi-joint, 1 isolation.
+    expect(screen.getAllByText('3 multi-joint · 1 isolation')).toHaveLength(6)
+    expect(screen.getAllByText(/six training days plus one rest day/i).length).toBeGreaterThan(0)
+    expect(screen.getByText('Pull-up bar (required)')).toBeInTheDocument()
+    expect(screen.getByText('Rings (optional)')).toBeInTheDocument()
+    expect(screen.getByText(/front lever \(skill\)/i)).toBeInTheDocument()
   })
 })
 
@@ -192,14 +204,14 @@ describe('App plan navigation', () => {
     render(<App repository={repo} profileId="athlete-1" />)
 
     expect(
-      await screen.findByRole('heading', { name: /today's bouts — day a/i }),
+      await screen.findByRole('heading', { name: /today's bouts — middle day 1/i }),
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Plan' }))
     expect(
       await screen.findByRole('heading', { name: 'Why this works' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'Minimum effective dose' }),
+      screen.getByRole('heading', { name: 'Middle and Complete tiers' }),
     ).toBeInTheDocument()
     await db.close()
   })
@@ -215,29 +227,36 @@ describe('day selection (task 4.6)', () => {
       await screen.findByRole('heading', { name: 'Program days' }),
     ).toBeInTheDocument()
     const dayButtons = screen
-      .getAllByRole('button', { name: /^Day [ABC]$/ })
+      .getAllByRole('button', { name: /^Middle Day \d$/ })
       .map((button) => button.textContent)
-    expect(dayButtons).toEqual(['Day A', 'Day B', 'Day C'])
-    expect(screen.getByRole('button', { name: 'Day A' })).toHaveAttribute(
+    expect(dayButtons).toEqual([
+      'Middle Day 1',
+      'Middle Day 2',
+      'Middle Day 3',
+      'Middle Day 4',
+      'Middle Day 5',
+      'Middle Day 6',
+    ])
+    expect(screen.getByRole('button', { name: 'Middle Day 1' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(screen.getByText('Selected day: Day A')).toBeInTheDocument()
+    expect(screen.getByText('Selected day: Middle Day 1')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Day C' }))
-    expect(screen.getByRole('button', { name: 'Day C' })).toHaveAttribute(
+    await user.click(screen.getByRole('button', { name: 'Middle Day 3' }))
+    expect(screen.getByRole('button', { name: 'Middle Day 3' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(screen.getByRole('button', { name: 'Day A' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Middle Day 1' })).toHaveAttribute(
       'aria-pressed',
       'false',
     )
-    expect(screen.getByText('Selected day: Day C')).toBeInTheDocument()
+    expect(screen.getByText('Selected day: Middle Day 3')).toBeInTheDocument()
     // Selecting a day does not hide the other days from the plan.
-    expect(screen.getByRole('heading', { name: 'Day A' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Day B' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Day C' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Middle Day 1' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Middle Day 2' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Middle Day 3' })).toBeInTheDocument()
   })
 
   it('honours a dayId prop as the initial selection', async () => {
@@ -247,13 +266,13 @@ describe('day selection (task 4.6)', () => {
         repository={repo}
         profileId="athlete-1"
         program={seedProgram}
-        dayId="day-b"
+        dayId="middle-day-2"
         now={NOW}
       />,
     )
 
-    expect(await screen.findByText('Selected day: Day B')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Day B' })).toHaveAttribute(
+    expect(await screen.findByText('Selected day: Middle Day 2')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Middle Day 2' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )

@@ -39,7 +39,9 @@ async function seedHistory(
     profileId: 'athlete-1',
     exerciseId: 'pullup',
     dayId: 'day-a',
-    levelId: 'pullup',
+    levelId: 'chair-assisted-pullup',
+    volumeTier: 'middle',
+    track: 'hypertrophy',
     completedAt: NOW - 2 * DAY_MS,
     sets: [{ kind: 'reps', reps: 10, rir: 1 }],
   })
@@ -49,7 +51,9 @@ async function seedHistory(
     profileId: 'athlete-1',
     exerciseId: 'pullup',
     dayId: 'day-a',
-    levelId: 'pullup',
+    levelId: 'chair-assisted-pullup',
+    volumeTier: 'middle',
+    track: 'hypertrophy',
     completedAt: NOW - 3 * DAY_MS,
     sets: [{ kind: 'reps', reps: 8, rir: 1 }],
   })
@@ -59,7 +63,9 @@ async function seedHistory(
     profileId: 'athlete-1',
     exerciseId: 'pullup',
     dayId: 'day-a',
-    levelId: 'pullup',
+    levelId: 'chair-assisted-pullup',
+    volumeTier: 'middle',
+    track: 'hypertrophy',
     completedAt: NOW - DAY_MS,
     sets: [{ kind: 'reps', reps: 6, rir: 1 }],
   })
@@ -70,6 +76,8 @@ async function seedHistory(
     exerciseId: 'front-lever',
     dayId: 'day-b',
     levelId: 'front-lever',
+    volumeTier: 'middle',
+    track: 'skill',
     completedAt: NOW,
     sets: [{ kind: 'time', seconds: 20, rir: 1 }],
   })
@@ -108,6 +116,8 @@ describe('HistoryView', () => {
       .getAllByRole('listitem')
       .map((item) => item.textContent ?? '')
     expect(boutTexts[0]).toContain('Day B')
+    expect(boutTexts[0]).toContain('Skill')
+    expect(boutTexts[1]).toContain('Middle')
     expect(boutTexts[0]).toContain('1 set · 20 sec · RIR 1')
     expect(boutTexts[1]).toContain('1 set · 6 reps · RIR 1')
     expect(boutTexts[2]).toContain('1 set · 10 reps · RIR 1')
@@ -121,7 +131,7 @@ describe('HistoryView', () => {
 
     await screen.findByRole('heading', { name: 'Personal records' })
     expect(
-      screen.getByText(/Pull-Up — Pull-Up: Best: 10 reps/),
+      screen.getByText(/Pull-Up — Chair-Assisted Pull-Up: Best: 10 reps/),
     ).toBeInTheDocument()
     expect(
       screen.getByText(/Front Lever — Front Lever: Longest hold: 20 sec/),
@@ -136,7 +146,7 @@ describe('HistoryView', () => {
     const user = userEvent.setup()
     renderHistory(repo)
 
-    await screen.findByText(/Pull-Up — Pull-Up: Best: 10 reps/)
+    await screen.findByText(/Pull-Up — Chair-Assisted Pull-Up: Best: 10 reps/)
     expect(screen.getAllByText(/Light \(deload\)/)).toHaveLength(1)
 
     // Delete the record-holding peak bout (the 10-rep entry).
@@ -153,7 +163,7 @@ describe('HistoryView', () => {
     // ...and the record falls back to the next best remaining bout
     // once the view has reloaded from the remaining history.
     expect(
-      await screen.findByText(/Pull-Up — Pull-Up: Best: 8 reps/),
+      await screen.findByText(/Pull-Up — Chair-Assisted Pull-Up: Best: 8 reps/),
     ).toBeInTheDocument()
     expect(
       screen.queryByText('1 set · 10 reps · RIR 1'),
@@ -169,14 +179,14 @@ describe('HistoryView', () => {
     renderHistory(repo)
 
     await screen.findByRole('heading', { name: 'Weekly volume' })
-    // Seed fixture, hand-computed: three pull-ups (back, shoulders,
-    // biceps) plus one front-lever hold (back, core, shoulders), all
-    // effective and in the trailing week. Planned targets come from
-    // the seed program: back 7, shoulders 9, biceps 3, core 4, chest 4.
-    expect(screen.getByText(/back 4 of 7 sets \(below target\)/)).toBeVisible()
-    expect(screen.getByText(/biceps 3 of 3 sets \(met target\)/)).toBeVisible()
-    expect(screen.getByText(/core 1 of 4 sets \(below target\)/)).toBeVisible()
-    expect(screen.getByText(/chest 0 of 4 sets \(below target\)/)).toBeVisible()
+    // Three pull-ups (back, shoulders, biceps), effective and in
+    // the trailing week; the front-lever skill bout is excluded.
+    // Middle planned targets: back 12, biceps 8, core 4, chest 12.
+    expect(screen.getByText(/back 3 of 12 sets \(below target\)/)).toBeVisible()
+    expect(screen.getByText(/biceps 3 of 8 sets \(below target\)/)).toBeVisible()
+    expect(screen.getByText(/core 0 of 4 sets \(below target\)/)).toBeVisible()
+    expect(screen.getByText(/chest 0 of 12 sets \(below target\)/)).toBeVisible()
+    expect(screen.getByText(/Middle \(3 bouts\)/)).toBeVisible()
   })
 
   it('recomputes weekly volume after deleting a bout', async () => {
@@ -185,7 +195,7 @@ describe('HistoryView', () => {
     const user = userEvent.setup()
     renderHistory(repo)
 
-    await screen.findByText(/back 4 of 7 sets/)
+    await screen.findByText(/back 3 of 12 sets/)
     const peakItem = screen.getByText('1 set · 10 reps · RIR 1').closest('li')
     expect(peakItem).not.toBeNull()
     await user.click(
@@ -194,17 +204,13 @@ describe('HistoryView', () => {
       }),
     )
 
-    // Reload from the remaining history: back drops 4 -> 3 and the
-    // biceps target falls from met to below.
+    // Reload from the remaining history: back drops 3 -> 2.
     expect(
-      await screen.findByText(/back 3 of 7 sets \(below target\)/),
+      await screen.findByText(/back 2 of 12 sets \(below target\)/),
     ).toBeVisible()
     expect(
-      screen.getByText(/biceps 2 of 3 sets \(below target\)/),
+      screen.getByText(/biceps 2 of 8 sets \(below target\)/),
     ).toBeVisible()
-    expect(
-      screen.queryByText(/biceps 3 of 3 sets \(met target\)/),
-    ).not.toBeInTheDocument()
   })
 
   it('shows a progression chart for an exercise with several bouts', async () => {
@@ -257,7 +263,7 @@ describe('HistoryView', () => {
     const { repo } = await openRepo()
     await seedHistory(repo)
     const firstRender = renderHistory(repo)
-    await screen.findByText(/Pull-Up — Pull-Up: Best: 10 reps/)
+    await screen.findByText(/Pull-Up — Chair-Assisted Pull-Up: Best: 10 reps/)
     expect(
       screen.getByText(/Front Lever — Front Lever: Longest hold: 20 sec/),
     ).toBeInTheDocument()
@@ -270,8 +276,8 @@ describe('HistoryView', () => {
       id: 'pullup-new-best',
       profileId: 'athlete-1',
       exerciseId: 'pullup',
-      dayId: 'day-a',
-      levelId: 'pullup',
+      dayId: 'middle-day-1',
+      levelId: 'chair-assisted-pullup',
       completedAt: NOW + DAY_MS,
       sets: [{ kind: 'reps', reps: 12, rir: 1 }],
     })
@@ -305,7 +311,7 @@ describe('HistoryView', () => {
     // reflects the new best; the old values no longer show.
     renderHistory(repo)
     expect(
-      await screen.findByText(/Pull-Up — Pull-Up: Best: 12 reps/),
+      await screen.findByText(/Pull-Up — Chair-Assisted Pull-Up: Best: 12 reps/),
     ).toBeInTheDocument()
     expect(
       screen.getByText(/Front Lever — Front Lever: Longest hold: 30 sec/),
@@ -316,7 +322,7 @@ describe('HistoryView', () => {
       ),
     ).toBeInTheDocument()
     expect(
-      screen.queryByText(/Pull-Up — Pull-Up: Best: 10 reps/),
+      screen.queryByText(/Pull-Up — Chair-Assisted Pull-Up: Best: 10 reps/),
     ).not.toBeInTheDocument()
     expect(screen.queryByText(/Longest hold: 20 sec/)).not.toBeInTheDocument()
   })
@@ -330,7 +336,7 @@ describe('App history navigation', () => {
     render(<App repository={repo} profileId="athlete-1" />)
 
     expect(
-      await screen.findByRole('heading', { name: /today's bouts — day a/i }),
+      await screen.findByRole('heading', { name: /today's bouts — middle day 1/i }),
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'History' }))
     expect(

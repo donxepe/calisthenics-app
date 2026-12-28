@@ -1,10 +1,13 @@
 import {
   parseProgram,
+  REST_DAYS_PER_WEEK,
+  TRAINING_DAYS_PER_WEEK,
   type MuscleGroup,
   type MovementType,
   type PlanDay,
   type PlanExercise,
   type ProgressionLevel,
+  type VolumeTier,
   type WarmUp,
   type WorkoutProgram,
 } from './plans'
@@ -14,29 +17,58 @@ import {
 } from './profiles'
 
 /**
- * Seed program: three daily micro-bout templates.
+ * Seed programs: two six-day hypertrophy tiers (Middle and Complete).
  *
- * Volume model (see proposal / microdosing spec):
- * - A bout is one exercise, one working set at RIR 1.
- * - Each exercise appears once in a day, on 2-3 days a week — never
- *   twice in the same day, so a week holds 2-3 bouts per exercise,
- *   matching the minimalist dose the app is built around.
+ * Volume model:
+ * - A bout is one exercise, two working sets at RIR 1.
+ * - Middle: 6 days × 4 bouts × 2 sets = 48 working sets/week; every
+ *   pool exercise appears twice. Complete: 6 days × 6 bouts × 2 sets
+ *   = 72 working sets/week; every pool exercise appears three times.
+ * - Every tier has six training days plus one rest day (program
+ *   metadata, not an empty day). The rest day has no exercises and
+ *   cannot start a bout.
  * - Every day leads with multi-joint exercises and ends with
- *   isolation exercises, and every day has more multi-joint than
- *   isolation exercises. Isolations only fill muscle groups that day's
+ *   isolation exercises (calf raise, dead hang, shoulder-health).
+ *   Shoulder-health isolation is direct shoulder-health work, not a
+ *   gap fill; other isolations only fill muscle groups that day's
  *   multi-joint exercises do not target (calves, forearms).
  *
- * Every level is a 6-8 rep target at RIR 1 (rep-based levels) or a
- * hold-time target at RIR 1 (isometric levels), and every exercise
- * ships a three-level ladder with the current level in the middle so a
- * regression and a progression always exist. Warm-ups are standard or
- * tapered (intensity stepping up) and never count as working volume.
+ * The shared hypertrophy pool is 12 movement-based exercises. Front
+ * lever is optional skill work, outside the tier volume. The pull-up
+ * ladder runs dead hang → scapular pull → chair-assisted pull-up →
+ * negative pull-up → pull-up → weighted pull-up, with the plan
+ * default at chair-assisted so a new profile is not assumed to have
+ * a pull-up. Negative pull-ups use a 3–5 rep target with a
+ * slow-lowering cue; other dynamic levels default to 6–8 reps at
+ * RIR 1, isometric levels use hold-time targets. Every exercise
+ * ships at least three levels with the current level having both a
+ * regression and a progression. Warm-ups are standard or tapered
+ * (intensity stepping up) and never count as working volume.
+ *
+ * Equipment: a pull-up bar, a low table, and floor space are
+ * required for the pool. Rings are optional (face-pull variation)
+ * and no resistance band is required.
  */
+
+export const PROGRAM_EQUIPMENT = {
+  required: ['Pull-up bar', 'Low table', 'Floor space'],
+  optional: ['Rings'],
+  notRequired: ['Resistance band'],
+} as const
+
+/** Equipment summary shown to users, derived from {@link PROGRAM_EQUIPMENT}. */
+export const EQUIPMENT_SUMMARY: string[] = [
+  ...PROGRAM_EQUIPMENT.required.map((item) => `${item} (required)`),
+  ...PROGRAM_EQUIPMENT.optional.map((item) => `${item} (optional)`),
+  ...PROGRAM_EQUIPMENT.notRequired.map((item) => `${item} (not required)`),
+]
 
 interface RepLevelOptions {
   allowsAddedLoad?: boolean
   addedLoadUnit?: 'kg' | 'lbs'
   addedLoadIncrement?: number
+  minReps?: number
+  maxReps?: number
 }
 
 function repLevel(
@@ -48,7 +80,11 @@ function repLevel(
   return {
     id,
     name,
-    target: { kind: 'reps', minReps: 6, maxReps: 8 },
+    target: {
+      kind: 'reps',
+      minReps: options.minReps ?? 6,
+      maxReps: options.maxReps ?? 8,
+    },
     cue,
     rirTarget: 1,
     allowsAddedLoad: options.allowsAddedLoad ?? false,
@@ -117,7 +153,7 @@ function makeExercise(spec: ExerciseSpec): PlanExercise {
     ladder: { levels: spec.levels, currentLevelId: spec.currentLevelId },
     warmUp: spec.warmUp,
     ...(spec.isolation ? { isolation: spec.isolation } : {}),
-    workingSets: 1,
+    workingSets: 2,
     weeklyBouts: { min: 2, max: 3 },
   }
 }
@@ -135,6 +171,24 @@ const pullup = makeExercise({
       20,
       'Hang tall, shoulders down, grip firm.',
     ),
+    timeLevel(
+      'scapular-pull',
+      'Scapular Pull',
+      10,
+      20,
+      'Hang and pull the scapulae down, ribs down.',
+    ),
+    repLevel(
+      'chair-assisted-pullup',
+      'Chair-Assisted Pull-Up',
+      'Stand on a chair or box, pull chest to bar, keep the body straight.',
+    ),
+    repLevel(
+      'negative-pullup',
+      'Negative Pull-Up',
+      'Lower slowly from the top; slow eccentric, 3–5 reps.',
+      { minReps: 3, maxReps: 5 },
+    ),
     repLevel('pullup', 'Pull-Up', 'Chest to bar, ribs down, no swinging.'),
     repLevel(
       'weighted-pullup',
@@ -147,11 +201,45 @@ const pullup = makeExercise({
       },
     ),
   ],
-  currentLevelId: 'pullup',
+  currentLevelId: 'chair-assisted-pullup',
   warmUp: repWarmUp('pull', [
     { amount: 5, intensity: 'light' },
     { amount: 4, intensity: 'moderate' },
     { amount: 2, intensity: 'heavy' },
+  ]),
+})
+
+const tableRow = makeExercise({
+  id: 'table-row',
+  name: 'Table Row',
+  muscleTargets: ['back', 'biceps', 'shoulders'],
+  movementType: 'multi-joint',
+  levels: [
+    repLevel(
+      'elevated-table-row',
+      'Elevated Table Row',
+      'Row from a higher surface, chest to the table, squeeze the back.',
+    ),
+    repLevel(
+      'table-row',
+      'Table Row',
+      'Chest to the table edge, squeeze the back, no swinging.',
+    ),
+    repLevel(
+      'weighted-table-row',
+      'Weighted Table Row',
+      'Add load close to the torso, chest to the table edge.',
+      {
+        allowsAddedLoad: true,
+        addedLoadUnit: 'kg',
+        addedLoadIncrement: 2.5,
+      },
+    ),
+  ],
+  currentLevelId: 'table-row',
+  warmUp: repWarmUp('pull', [
+    { amount: 5, intensity: 'light' },
+    { amount: 3, intensity: 'moderate' },
   ]),
 })
 
@@ -211,6 +299,35 @@ const pushup = makeExercise({
   currentLevelId: 'pushup',
   warmUp: repWarmUp('push', [
     { amount: 5, intensity: 'light' },
+    { amount: 3, intensity: 'moderate' },
+  ]),
+})
+
+const pikePushup = makeExercise({
+  id: 'pike-pushup',
+  name: 'Pike Push-Up',
+  muscleTargets: ['shoulders', 'triceps', 'chest'],
+  movementType: 'multi-joint',
+  levels: [
+    repLevel(
+      'wall-pike-pushup',
+      'Wall Pike Push-Up',
+      'Hips high, forehead toward the wall, press overhead.',
+    ),
+    repLevel(
+      'pike-pushup',
+      'Pike Push-Up',
+      'Hips high, head between the arms, press overhead.',
+    ),
+    repLevel(
+      'deficit-pike-pushup',
+      'Deficit Pike Push-Up',
+      'Hands elevated, hips high, press overhead through full range.',
+    ),
+  ],
+  currentLevelId: 'pike-pushup',
+  warmUp: repWarmUp('push', [
+    { amount: 4, intensity: 'light' },
     { amount: 3, intensity: 'moderate' },
   ]),
 })
@@ -436,51 +553,124 @@ const deadHang = makeExercise({
   ]),
 })
 
+const shoulderHealth = makeExercise({
+  id: 'shoulder-health',
+  name: 'Shoulder Health Raise',
+  muscleTargets: ['shoulders'],
+  movementType: 'isolation',
+  isolation: {
+    fillsMuscleGroups: ['shoulders'],
+    rationale:
+      'Direct shoulder-health work: a loaded-bag lateral or rear-delt raise (rings can supply a face-pull variation) that multi-joint pressing and pulling do not fully cover.',
+  },
+  levels: [
+    repLevel(
+      'lateral-raise',
+      'Lateral Raise',
+      'Raise the arms to shoulder height, slow and controlled.',
+    ),
+    repLevel(
+      'rear-delt-raise',
+      'Rear-Delt Raise',
+      'Open the elbows wide, squeeze the rear delts, control the lower.',
+    ),
+    repLevel(
+      'face-pull',
+      'Face Pull',
+      'Pull the hands toward the face, elbows high, squeeze the rear delts.',
+    ),
+  ],
+  currentLevelId: 'rear-delt-raise',
+  warmUp: repWarmUp('shoulders', [{ amount: 6, intensity: 'light' }]),
+})
+
+/** The shared 12-exercise hypertrophy movement pool, in slot order. */
+export const HYPERTROPHY_POOL: readonly PlanExercise[] = [
+  pullup,
+  tableRow,
+  dip,
+  pushup,
+  pikePushup,
+  bodyweightSquat,
+  splitSquat,
+  hipHinge,
+  hangingLegRaise,
+  calfRaise,
+  deadHang,
+  shoulderHealth,
+]
+
+/** Optional skill work, outside the 12-exercise hypertrophy pool. */
+export const OPTIONAL_SKILL_EXERCISES: readonly PlanExercise[] = [frontLever]
+
 function day(id: string, name: string, exercises: PlanExercise[]): PlanDay {
   return { id, name, exercises }
 }
 
-/**
- * The validated seed program. Constructing it through `parseProgram`
- * means a malformed entry fails at import instead of rendering as a
- * loggable bout.
- */
-export const seedProgram: WorkoutProgram = parseProgram({
-  id: 'seed-program',
-  name: 'Seed Program',
-  days: [
-    day('day-a', 'Day A', [
-      pullup,
-      dip,
-      frontLever,
-      bodyweightSquat,
-      hipHinge,
-      calfRaise,
-      deadHang,
-    ]),
-    day('day-b', 'Day B', [
-      pullup,
-      pushup,
-      frontLever,
-      bodyweightSquat,
-      splitSquat,
-      hangingLegRaise,
-      deadHang,
-    ]),
-    day('day-c', 'Day C', [
-      pullup,
-      dip,
-      pushup,
-      hipHinge,
-      splitSquat,
-      hangingLegRaise,
-      calfRaise,
-    ]),
-  ],
-})
+function withTierWeeklyBouts(
+  exercise: PlanExercise,
+  tier: VolumeTier,
+): PlanExercise {
+  return {
+    ...exercise,
+    weeklyBouts:
+      tier === 'middle' ? { min: 2, max: 2 } : { min: 3, max: 3 },
+  }
+}
 
-/** Days of the seed program, in plan order. */
+interface DayTemplate {
+  id: string
+  name: string
+  exercises: PlanExercise[]
+}
+
+function buildTierProgram(tier: VolumeTier, templates: DayTemplate[]): WorkoutProgram {
+  return parseProgram({
+    id: tier === 'middle' ? 'middle-program' : 'complete-program',
+    name: tier === 'middle' ? 'Middle' : 'Complete',
+    volumeTier: tier,
+    trainingDaysPerWeek: TRAINING_DAYS_PER_WEEK,
+    restDaysPerWeek: REST_DAYS_PER_WEEK,
+    days: templates.map((template) => ({
+      id: template.id,
+      name: template.name,
+      exercises: template.exercises.map((exercise) =>
+        withTierWeeklyBouts(exercise, tier),
+      ),
+    })),
+  })
+}
+
+/** Middle: 4 bouts/day, each pool exercise twice (24 bouts, 48 sets). */
+export const middleProgram: WorkoutProgram = buildTierProgram('middle', [
+  day('middle-day-1', 'Middle Day 1', [pullup, dip, bodyweightSquat, calfRaise]),
+  day('middle-day-2', 'Middle Day 2', [tableRow, pushup, splitSquat, deadHang]),
+  day('middle-day-3', 'Middle Day 3', [pullup, pikePushup, hipHinge, shoulderHealth]),
+  day('middle-day-4', 'Middle Day 4', [dip, hangingLegRaise, bodyweightSquat, deadHang]),
+  day('middle-day-5', 'Middle Day 5', [tableRow, pikePushup, splitSquat, calfRaise]),
+  day('middle-day-6', 'Middle Day 6', [pushup, hipHinge, hangingLegRaise, shoulderHealth]),
+])
+
+/** Complete: 6 bouts/day, each pool exercise three times (36 bouts, 72 sets). */
+export const completeProgram: WorkoutProgram = buildTierProgram('complete', [
+  day('complete-day-1', 'Complete Day 1', [pullup, dip, bodyweightSquat, hipHinge, calfRaise, shoulderHealth]),
+  day('complete-day-2', 'Complete Day 2', [tableRow, pushup, splitSquat, hangingLegRaise, deadHang, shoulderHealth]),
+  day('complete-day-3', 'Complete Day 3', [pullup, pikePushup, bodyweightSquat, hipHinge, calfRaise, deadHang]),
+  day('complete-day-4', 'Complete Day 4', [dip, pushup, splitSquat, hangingLegRaise, calfRaise, shoulderHealth]),
+  day('complete-day-5', 'Complete Day 5', [tableRow, dip, pikePushup, bodyweightSquat, hipHinge, deadHang]),
+  day('complete-day-6', 'Complete Day 6', [pullup, tableRow, pushup, splitSquat, hangingLegRaise, pikePushup]),
+])
+
+/** The default program: Middle. Kept as `seedProgram` for existing imports. */
+export const seedProgram: WorkoutProgram = middleProgram
+
+/** Days of the default (Middle) program, in plan order. */
 export const seedProgramDays: PlanDay[] = seedProgram.days
+
+/** The program for a tier, before activity variants and level overrides. */
+export function tierProgram(tier: VolumeTier): WorkoutProgram {
+  return tier === 'complete' ? completeProgram : middleProgram
+}
 
 /** How many days (i.e. bouts) a given exercise id appears on. */
 export function countWeeklyBouts(
@@ -517,35 +707,75 @@ export function exercisesById(
   const byId = new Map<string, PlanExercise>()
   for (const currentDay of program.days) {
     for (const exercise of currentDay.exercises) {
-      // The same exercise object appears on multiple days; keep the
-      // first occurrence.
       if (!byId.has(exercise.id)) byId.set(exercise.id, exercise)
     }
   }
   return byId
 }
 
+/** Distinct exercises in the 12-exercise pool plus optional skills, by id. */
+export function exercisePoolById(): Map<string, PlanExercise> {
+  const byId = new Map<string, PlanExercise>()
+  for (const exercise of [...HYPERTROPHY_POOL, ...OPTIONAL_SKILL_EXERCISES]) {
+    byId.set(exercise.id, exercise)
+  }
+  return byId
+}
+
 // ---------------------------------------------------------------------------
-// Profile activity variants (task 2.5)
+// Legacy names for the removed three-day program
+//
+// Old history (pre-tier, minimum-dose) keeps day/exercise ids such as
+// `day-a` and `front-lever`. These maps resolve display names for that
+// history without reintroducing the old program as selectable.
+// ---------------------------------------------------------------------------
+
+export const LEGACY_DAY_NAMES: Readonly<Record<string, string>> = {
+  'day-a': 'Day A (legacy minimum-dose)',
+  'day-b': 'Day B (legacy minimum-dose)',
+  'day-c': 'Day C (legacy minimum-dose)',
+}
+
+export const LEGACY_EXERCISE_NAMES: Readonly<Record<string, string>> = {
+  pullup: 'Pull-Up',
+  dip: 'Dip',
+  pushup: 'Push-Up',
+  'front-lever': 'Front Lever',
+  'bodyweight-squat': 'Bodyweight Squat',
+  'split-squat': 'Split Squat',
+  'hip-hinge': 'Hip Hinge',
+  'hanging-leg-raise': 'Hanging Leg Raise',
+  'calf-raise': 'Calf Raise',
+  'dead-hang': 'Dead Hang',
+}
+
+export function legacyDayName(dayId: string): string | undefined {
+  return LEGACY_DAY_NAMES[dayId]
+}
+
+export function legacyExerciseName(exerciseId: string): string | undefined {
+  return LEGACY_EXERCISE_NAMES[exerciseId]
+}
+
+// ---------------------------------------------------------------------------
+// Profile activity variants
 //
 // A profile's optional external lower-body activity selects a variant
-// of the base seed program; the variant, not a named program, is
-// what adapts lower-body volume and day order:
+// of the tier program; the variant adapts lower-body volume and day
+// order without changing per-exercise weekly frequency:
 //
-// - `normal` (and an unset setting) is the base program unchanged.
-// - `low`: every day keeps the same exercises and weekly dose, but
-//   the first lower-body bout moves to the second slot so lower-body
-//   work appears earlier in the day.
+// - `normal` (and an unset setting) is the tier program unchanged.
+// - `low`: the first lower-body bout moves to the second slot so
+//   lower-body work appears earlier in the day.
 // - `high`: each day keeps at most one quad-focused bout. A surplus
 //   quad bout is swapped for a hamstring/glute bout (hip hinge), so
 //   every day still has a hamstring/glute bout and the day keeps its
 //   length, compound-first order, and isolation gap-fills.
 //
-// Variants are derived from `seedProgram` and re-validated through
+// Variants are derived from the tier program and re-validated through
 // `parseProgram`, so a variant can never ship a malformed entry.
-// Days keep the base day ids; only the exercise order / membership
-// changes, so sheets and bouts keyed by day + exercise id stay
-// meaningful when a profile switches variant.
+// Days keep the tier day ids; only the exercise order / membership
+// changes.
 // ---------------------------------------------------------------------------
 
 const LOWER_BODY_MUSCLES: readonly MuscleGroup[] = [
@@ -586,9 +816,17 @@ export function hamstringGluteCount(day: PlanDay): number {
 function rebuildProgram(
   id: string,
   name: string,
+  tier: VolumeTier,
   days: PlanDay[],
 ): WorkoutProgram {
-  return parseProgram({ id, name, days })
+  return parseProgram({
+    id,
+    name,
+    volumeTier: tier,
+    trainingDaysPerWeek: TRAINING_DAYS_PER_WEEK,
+    restDaysPerWeek: REST_DAYS_PER_WEEK,
+    days,
+  })
 }
 
 function lowActivityDay(day: PlanDay): PlanDay {
@@ -596,14 +834,11 @@ function lowActivityDay(day: PlanDay): PlanDay {
     (exercise) =>
       exercise.movementType === 'multi-joint' && isLowerBodyExercise(exercise),
   )
-  // Already early enough (first or second slot): nothing to move.
   if (lowerBodyIndex <= 1) return day
   const lowerBody = day.exercises[lowerBodyIndex]
   if (lowerBody === undefined) return day
   const exercises = [...day.exercises]
   exercises.splice(lowerBodyIndex, 1)
-  // Insert at index 1: still inside the multi-joint block, so
-  // compound-first order and isolation gap-fills are preserved.
   exercises.splice(1, 0, lowerBody)
   return { ...day, exercises }
 }
@@ -622,12 +857,9 @@ function highActivityDay(day: PlanDay): PlanDay {
     }
     kept.push(exercise)
   }
-  if (!droppedQuad && kept.some(isHamstringGluteExercise)) {
+  if (!droppedQuad) {
     return { ...day, exercises: kept }
   }
-  // A surplus quad bout was dropped (or no hamstring/glute bout
-  // survived the cap): replace it with a hip hinge, before the
-  // first isolation so compound-first order is kept.
   if (kept.some((exercise) => exercise.id === hipHinge.id)) {
     return { ...day, exercises: kept }
   }
@@ -641,29 +873,91 @@ function highActivityDay(day: PlanDay): PlanDay {
   return { ...day, exercises }
 }
 
-/**
- * The seed program variant for an external lower-body activity
- * setting. `undefined` resolves to the `normal` base program;
- * anything else that is not one of the three levels throws, via
- * `resolveExternalLowerBodyActivity`.
- */
-export function seedProgramForActivity(
+/** Apply the external lower-body activity variant to a tier program. */
+export function applyActivityVariant(
+  base: WorkoutProgram,
   activity: ExternalLowerBodyActivity | undefined,
 ): WorkoutProgram {
   const resolved = resolveExternalLowerBodyActivity(activity)
-  if (resolved === 'normal') return seedProgram
-  const id = `seed-program-${resolved}`
-  const name = `Seed Program (${resolved} external lower-body activity)`
+  if (resolved === 'normal') return base
   const days =
     resolved === 'low'
-      ? seedProgram.days.map(lowActivityDay)
-      : seedProgram.days.map(highActivityDay)
-  return rebuildProgram(id, name, days)
+      ? base.days.map(lowActivityDay)
+      : base.days.map(highActivityDay)
+  return rebuildProgram(
+    `${base.id}-${resolved}`,
+    `${base.name} (${resolved} external lower-body activity)`,
+    base.volumeTier,
+    days,
+  )
 }
 
-/** The seed program variant for a profile's activity setting. */
+/**
+ * The seed program variant for an external lower-body activity
+ * setting, on the given tier (Middle by default). `undefined`
+ * resolves to the `normal` base program.
+ */
+export function seedProgramForActivity(
+  activity: ExternalLowerBodyActivity | undefined,
+  tier: VolumeTier = 'middle',
+): WorkoutProgram {
+  return applyActivityVariant(tierProgram(tier), activity)
+}
+
+/**
+ * Apply per-exercise current-level overrides to a program. An
+ * override that names a level in the exercise's ladder becomes that
+ * exercise's current level; a missing or unknown override falls back
+ * to the plan's current level. Returns the same program reference
+ * when there are no applicable overrides.
+ */
+export function applyExerciseLevelOverrides(
+  program: WorkoutProgram,
+  exerciseLevels: Readonly<Record<string, string>> | undefined,
+): WorkoutProgram {
+  if (exerciseLevels === undefined || Object.keys(exerciseLevels).length === 0) {
+    return program
+  }
+  let changed = false
+  const days = program.days.map((currentDay) => {
+    const exercises = currentDay.exercises.map((exercise) => {
+      const override = exerciseLevels[exercise.id]
+      if (override === undefined) return exercise
+      if (!exercise.ladder.levels.some((level) => level.id === override)) {
+        return exercise
+      }
+      if (override === exercise.ladder.currentLevelId) return exercise
+      changed = true
+      return {
+        ...exercise,
+        ladder: { ...exercise.ladder, currentLevelId: override },
+      }
+    })
+    return { ...currentDay, exercises }
+  })
+  if (!changed) return program
+  return rebuildProgram(program.id, program.name, program.volumeTier, days)
+}
+
+/** The seed program variant for a profile's tier, activity, and levels. */
 export function seedProgramForProfile(profile: {
   externalLowerBodyActivity?: ExternalLowerBodyActivity
+  volumeTier?: VolumeTier
+  exerciseLevels?: Readonly<Record<string, string>>
 }): WorkoutProgram {
-  return seedProgramForActivity(profile.externalLowerBodyActivity)
+  const tier: VolumeTier =
+    profile.volumeTier === undefined
+      ? 'middle'
+      : profile.volumeTier === 'middle' || profile.volumeTier === 'complete'
+        ? profile.volumeTier
+        : (() => {
+            throw new RangeError(
+              `volumeTier must be one of middle, complete; got ${JSON.stringify(profile.volumeTier)}`,
+            )
+          })()
+  const withActivity = applyActivityVariant(
+    tierProgram(tier),
+    profile.externalLowerBodyActivity,
+  )
+  return applyExerciseLevelOverrides(withActivity, profile.exerciseLevels)
 }

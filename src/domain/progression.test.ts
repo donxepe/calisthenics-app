@@ -70,7 +70,7 @@ function repExercise(): PlanExercise {
       policy: 'standard',
       sets: [{ kind: 'reps', amount: 5, intensity: 'light' }],
     },
-    workingSets: 1,
+    workingSets: 2,
     weeklyBouts: { min: 2, max: 3 },
   }
 }
@@ -115,7 +115,7 @@ function timeExercise(): PlanExercise {
       policy: 'standard',
       sets: [{ kind: 'time', amount: 8, intensity: 'light' }],
     },
-    workingSets: 1,
+    workingSets: 2,
     weeklyBouts: { min: 2, max: 3 },
   }
 }
@@ -221,7 +221,7 @@ function loadedExercise(): PlanExercise {
       policy: 'standard',
       sets: [{ kind: 'reps', amount: 5, intensity: 'light' }],
     },
-    workingSets: 1,
+    workingSets: 2,
     weeklyBouts: { min: 2, max: 3 },
   }
 }
@@ -264,7 +264,7 @@ describe('no history', () => {
       exerciseId: 'pushup',
       levelId: 'pushup',
       target: { kind: 'reps', minReps: 6, maxReps: 8 },
-      workingSets: 1,
+      workingSets: 2,
       rirTarget: 1,
       reason: 'no-history',
       consecutiveMisses: 0,
@@ -500,7 +500,7 @@ describe('step down after two misses', () => {
       exerciseId: 'pushup',
       levelId: 'knee-pushup',
       target: { kind: 'reps', minReps: 6, maxReps: 8 },
-      workingSets: 1,
+      workingSets: 2,
       rirTarget: 1,
       reason: 'step-down',
       consecutiveMisses: 2,
@@ -624,7 +624,7 @@ describe('added-load steps', () => {
       levelId: 'weighted-pullup',
       target: { kind: 'reps', minReps: 6, maxReps: 8 },
       addedLoad: { value: 12.5, unit: 'kg' },
-      workingSets: 1,
+      workingSets: 2,
       rirTarget: 1,
       reason: 'load-step',
       consecutiveMisses: 0,
@@ -849,7 +849,7 @@ describe('dose-preserving', () => {
     ]
 
     for (const [exercise, bouts] of cases) {
-      expect(suggestNextBout(exercise, bouts).workingSets).toBe(1)
+      expect(suggestNextBout(exercise, bouts).workingSets).toBe(2)
     }
   })
 })
@@ -865,7 +865,7 @@ describe('level-up gating', () => {
       exerciseId: 'pushup',
       levelId: 'archer-pushup',
       target: { kind: 'reps', minReps: 6, maxReps: 8 },
-      workingSets: 1,
+      workingSets: 2,
       rirTarget: 1,
       reason: 'level-up',
       consecutiveMisses: 0,
@@ -1511,7 +1511,7 @@ describe('recovery days', () => {
         exerciseId: 'pushup',
         levelId: 'knee-pushup',
         target: { kind: 'reps', minReps: 6, maxReps: 8 },
-        workingSets: 1,
+        workingSets: 2,
         rirTarget: 1,
         isRecovery: true,
         kind: 'recovery',
@@ -1520,7 +1520,7 @@ describe('recovery days', () => {
         exerciseId: 'front-lever',
         levelId: 'tucked-front-lever',
         target: { kind: 'time', minSeconds: 5, maxSeconds: 10 },
-        workingSets: 1,
+        workingSets: 2,
         rirTarget: 1,
         isRecovery: true,
         kind: 'recovery',
@@ -1537,7 +1537,7 @@ describe('recovery days', () => {
       exerciseId: 'pullup',
       levelId: 'band-pullup',
       target: { kind: 'reps', minReps: 6, maxReps: 8 },
-      workingSets: 1,
+      workingSets: 2,
       rirTarget: 1,
       isRecovery: true,
       kind: 'recovery',
@@ -1582,7 +1582,7 @@ describe('recovery days', () => {
 
     expect(recovery.dayId).toBe('day-1')
     expect(recovery.isRecovery).toBe(true)
-    expect(recovery.bouts.every((bout) => bout.workingSets === 1)).toBe(true)
+    expect(recovery.bouts.every((bout) => bout.workingSets === 2)).toBe(true)
     expect(recovery.bouts.every((bout) => bout.isRecovery)).toBe(true)
   })
 })
@@ -1617,6 +1617,9 @@ function twoDayProgram(): WorkoutProgram {
   return {
     id: 'test-program',
     name: 'Test Program',
+    volumeTier: 'middle',
+    trainingDaysPerWeek: 6,
+    restDaysPerWeek: 1,
     days: [
       {
         id: 'day-a',
@@ -1625,20 +1628,6 @@ function twoDayProgram(): WorkoutProgram {
       },
       { id: 'day-b', name: 'Day B', exercises: [loadedExercise()] },
     ],
-  }
-}
-
-function isolationExercise(): PlanExercise {
-  return {
-    ...repExercise(),
-    id: 'calf-raise',
-    name: 'Calf Raise',
-    muscleTargets: ['calves'],
-    movementType: 'isolation',
-    isolation: {
-      fillsMuscleGroups: ['calves'],
-      rationale: 'No multi-joint exercise on this day targets calves.',
-    },
   }
 }
 
@@ -1725,18 +1714,29 @@ describe('stalled muscle groups', () => {
     ).toBe('stalled')
   })
 
-  it('produces an advisory for one extra weekly bout or an extra training day', () => {
+  it('produces a Middle advisory to move to Complete', () => {
     const advisory = stalledChestAdvisory()
 
     expect(advisory.muscleGroup).toBe('chest')
     expect(advisory.windowWeeks).toBe(8)
     expect(advisory.weeksWithoutImprovement).toBe(8)
     expect(advisory.lastImprovementAt).toBe(DAY)
-    expect(advisory.options).toEqual([
-      'extra-weekly-bout',
-      'extra-training-day',
-    ])
+    expect(advisory.tier).toBe('middle')
+    expect(advisory.options).toEqual(['move-to-complete'])
     expect(advisory.requiresConfirmation).toBe(true)
+  })
+
+  it('produces a Complete advisory to review exercise selection', () => {
+    const advisory = volumeAdvisoryForMuscleGroup(
+      [repExercise()],
+      flatPushups(6, 9),
+      'chest',
+      DAY + 8 * 7 * DAY,
+      undefined,
+      'complete',
+    )
+    expect(advisory?.tier).toBe('complete')
+    expect(advisory?.options).toEqual(['review-exercise-selection'])
   })
 
   it('does not treat a repeated best as an improvement', () => {
@@ -1997,131 +1997,137 @@ describe('applyVolumeAdvisory confirmation gate', () => {
     const advisory = stalledChestAdvisory()
 
     expect(
-      applyVolumeAdvisory(program, advisory, 'extra-weekly-bout', false),
-    ).toBe(program)
-    expect(
-      applyVolumeAdvisory(program, advisory, 'extra-training-day', false),
+      applyVolumeAdvisory(program, advisory, 'move-to-complete', false, {
+        ...program,
+        id: 'complete-program',
+        volumeTier: 'complete',
+      }),
     ).toBe(program)
   })
 
-  it('adds one extra weekly bout to the first day without that exercise', () => {
+  it('moves to the supplied Complete program only after confirmation', () => {
     const program = twoDayProgram()
+    const complete: WorkoutProgram = {
+      ...program,
+      id: 'complete-program',
+      volumeTier: 'complete',
+    }
     const applied = applyVolumeAdvisory(
       program,
       stalledChestAdvisory(),
-      'extra-weekly-bout',
+      'move-to-complete',
       true,
+      complete,
     )
-
-    expect(applied).not.toBe(program)
-    expect(applied.days[0]).toBe(program.days[0])
-    expect(applied.days[1]?.exercises.map((exercise) => exercise.id)).toEqual([
-      'pullup',
-      'pushup',
-    ])
+    expect(applied).toBe(complete)
+    expect(applied.volumeTier).toBe('complete')
     // The original plan is untouched.
-    expect(program.days[1]?.exercises).toHaveLength(1)
+    expect(program.volumeTier).toBe('middle')
   })
 
-  it('inserts a multi-joint extra bout before isolations, keeping compound-first order', () => {
-    const program: WorkoutProgram = {
-      id: 'test-program',
-      name: 'Test Program',
-      days: [
-        { id: 'day-a', name: 'Day A', exercises: [repExercise()] },
-        {
-          id: 'day-b',
-          name: 'Day B',
-          exercises: [timeExercise(), isolationExercise()],
-        },
-      ],
-    }
-    const applied = applyVolumeAdvisory(
-      program,
-      stalledChestAdvisory(),
-      'extra-weekly-bout',
-      true,
-    )
-
-    expect(applied.days[1]?.exercises.map((exercise) => exercise.id)).toEqual([
-      'front-lever',
-      'pushup',
-      'calf-raise',
-    ])
-  })
-
-  it('adds one extra training day carrying one bout for the group', () => {
+  it('does nothing for move-to-complete without a supplied Complete program', () => {
     const program = twoDayProgram()
-    const applied = applyVolumeAdvisory(
-      program,
-      stalledChestAdvisory(),
-      'extra-training-day',
-      true,
-    )
-
-    expect(applied.days).toHaveLength(3)
-    expect(applied.days[2]).toEqual({
-      id: 'volume-review-chest',
-      name: 'Volume Review (chest)',
-      exercises: [repExercise()],
-    })
-    expect(program.days).toHaveLength(2)
+    expect(
+      applyVolumeAdvisory(program, stalledChestAdvisory(), 'move-to-complete', true),
+    ).toBe(program)
   })
 
-  it('avoids a colliding new-day id', () => {
+  it('review-exercise-selection never changes the program, even when confirmed', () => {
     const program = twoDayProgram()
-    program.days[0] = {
-      ...(program.days[0] as PlanDay),
-      id: 'volume-review-chest',
-    }
-    const applied = applyVolumeAdvisory(
-      program,
-      stalledChestAdvisory(),
-      'extra-training-day',
-      true,
+    const advisory = volumeAdvisoryForMuscleGroup(
+      [repExercise()],
+      flatPushups(6, 9),
+      'chest',
+      DAY + 8 * 7 * DAY,
+      undefined,
+      'complete',
     )
-
-    expect(applied.days[2]?.id).toBe('volume-review-chest-2')
-  })
-
-  it('changes nothing when every day already carries the candidate', () => {
-    const program: WorkoutProgram = {
-      id: 'test-program',
-      name: 'Test Program',
-      days: [
-        { id: 'day-a', name: 'Day A', exercises: [repExercise()] },
-        { id: 'day-b', name: 'Day B', exercises: [repExercise()] },
-      ],
-    }
-
+    if (advisory === null) throw new Error('expected a Complete advisory')
     expect(
       applyVolumeAdvisory(
         program,
-        stalledChestAdvisory(),
-        'extra-weekly-bout',
+        advisory,
+        'review-exercise-selection',
         true,
       ),
     ).toBe(program)
   })
+})
 
-  it('changes nothing when no exercise targets the advisory group', () => {
-    const program: WorkoutProgram = {
-      id: 'test-program',
-      name: 'Test Program',
-      days: [{ id: 'day-a', name: 'Day A', exercises: [timeExercise()] }],
-    }
-    const advisory: VolumeAdvisory = {
-      muscleGroup: 'calves',
-      windowWeeks: 8,
-      lastImprovementAt: DAY,
-      lastBoutAt: DAY + 56 * DAY,
-      weeksWithoutImprovement: 8,
-      options: ['extra-weekly-bout', 'extra-training-day'],
-      requiresConfirmation: true,
-    }
+describe('pull-up ladder from the seed program', () => {
+  it('starts from the chair-assisted plan default and steps down after two misses', async () => {
+    const { exercisesById } = await import('./seedProgram')
+    const { middleProgram } = await import('./seedProgram')
+    const pullup = exercisesById(middleProgram).get('pullup')
+    if (pullup === undefined) throw new Error('pullup missing')
+    expect(pullup.ladder.currentLevelId).toBe('chair-assisted-pullup')
 
-    expect(
-      applyVolumeAdvisory(program, advisory, 'extra-training-day', true),
-    ).toBe(program)
+    const noHistory = suggestNextBout(pullup, [])
+    expect(noHistory.levelId).toBe('chair-assisted-pullup')
+    expect(noHistory.workingSets).toBe(2)
+    expect(noHistory.target).toEqual({ kind: 'reps', minReps: 6, maxReps: 8 })
+
+    // Two misses below the 6-rep floor step down to scapular pull.
+    const misses: ProgressionBout[] = [
+      {
+        exerciseId: 'pullup',
+        levelId: 'chair-assisted-pullup',
+        completedAt: DAY,
+        sets: [{ kind: 'reps', reps: 4, rir: 1 }],
+        target: { kind: 'reps', minReps: 6, maxReps: 8 },
+      },
+      {
+        exerciseId: 'pullup',
+        levelId: 'chair-assisted-pullup',
+        completedAt: DAY + 7 * DAY,
+        sets: [{ kind: 'reps', reps: 5, rir: 1 }],
+        target: { kind: 'reps', minReps: 6, maxReps: 8 },
+      },
+    ]
+    const steppedDown = suggestNextBout(pullup, misses)
+    expect(steppedDown.reason).toBe('step-down')
+    expect(steppedDown.levelId).toBe('scapular-pull')
+    expect(steppedDown.target.kind).toBe('time')
+  })
+
+  it('steps up to negative pull-ups after two days at the chair-assisted top, using the 3-5 target', async () => {
+    const { exercisesById, middleProgram } = await import('./seedProgram')
+    const pullup = exercisesById(middleProgram).get('pullup')
+    if (pullup === undefined) throw new Error('pullup missing')
+    const tops: ProgressionBout[] = [
+      {
+        exerciseId: 'pullup',
+        levelId: 'chair-assisted-pullup',
+        completedAt: DAY,
+        sets: [{ kind: 'reps', reps: 8, rir: 1 }],
+        target: { kind: 'reps', minReps: 6, maxReps: 8 },
+      },
+      {
+        exerciseId: 'pullup',
+        levelId: 'chair-assisted-pullup',
+        completedAt: DAY + 7 * DAY,
+        sets: [{ kind: 'reps', reps: 8, rir: 1 }],
+        target: { kind: 'reps', minReps: 6, maxReps: 8 },
+      },
+    ]
+    const steppedUp = suggestNextBout(pullup, tops)
+    expect(steppedUp.reason).toBe('level-up')
+    expect(steppedUp.levelId).toBe('negative-pullup')
+    expect(steppedUp.target).toEqual({ kind: 'reps', minReps: 3, maxReps: 5 })
+
+    // A negative-pull-up bout is judged against its own 3-5 range,
+    // not the 6-8 default: 3 reps meets the floor.
+    const negative: ProgressionBout[] = [
+      {
+        exerciseId: 'pullup',
+        levelId: 'negative-pullup',
+        completedAt: DAY,
+        sets: [{ kind: 'reps', reps: 3, rir: 1 }],
+        target: { kind: 'reps', minReps: 3, maxReps: 5 },
+      },
+    ]
+    const next = suggestNextBout(pullup, negative, 'negative-pullup')
+    expect(next.reason).toBe('advance')
+    expect(next.target).toEqual({ kind: 'reps', minReps: 4, maxReps: 5 })
   })
 })

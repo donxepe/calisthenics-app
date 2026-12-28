@@ -21,7 +21,7 @@ describe('App', () => {
     render(<App repository={repository} profileId="athlete-1" />)
 
     expect(
-      await screen.findByRole('heading', { name: /today's bouts — day a/i }),
+      await screen.findByRole('heading', { name: /today's bouts — middle day 1/i }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: /calisthenics/i }),
@@ -40,19 +40,45 @@ describe('App', () => {
     render(<App repository={repository} profileId="athlete-1" />)
 
     expect(
-      await screen.findByRole('heading', { name: /today's bouts — day a/i }),
+      await screen.findByRole('heading', { name: /today's bouts — middle day 1/i }),
     ).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Day B' }))
+    await user.click(screen.getByRole('button', { name: 'Middle Day 2' }))
     expect(
-      screen.getByRole('heading', { name: /today's bouts — day b/i }),
+      screen.getByRole('heading', { name: /today's bouts — middle day 2/i }),
     ).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Plan' }))
-    expect(await screen.findByText('Selected day: Day B')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Selected day: Middle Day 2'),
+    ).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Workout' }))
     expect(
-      await screen.findByRole('heading', { name: /today's bouts — day b/i }),
+      await screen.findByRole('heading', { name: /today's bouts — middle day 2/i }),
+    ).toBeInTheDocument()
+    await db.close()
+  })
+})
+
+describe('App tier switching', () => {
+  it('switching tier reloads the Complete program and resets the selected day', async () => {
+    const db = createDb('calisthenics-app-tier')
+    await db.open()
+    const repository = createRepository(db)
+    await repository.saveProfile({ id: 'athlete-1', name: 'Athlete One' })
+    const user = userEvent.setup()
+    render(<App repository={repository} profileId="athlete-1" />)
+    expect(
+      await screen.findByRole('heading', { name: /today's bouts — middle day 1/i }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Middle Day 2' }))
+    await user.click(screen.getByRole('button', { name: 'Plan' }))
+    await user.click(screen.getByRole('button', { name: 'Complete' }))
+    expect(await screen.findByText(/Active tier: Complete/)).toBeInTheDocument()
+    expect((await repository.getProfile('athlete-1'))?.volumeTier).toBe('complete')
+    await user.click(screen.getByRole('button', { name: 'Workout' }))
+    expect(
+      await screen.findByRole('heading', { name: /today's bouts — complete day 1/i }),
     ).toBeInTheDocument()
     await db.close()
   })

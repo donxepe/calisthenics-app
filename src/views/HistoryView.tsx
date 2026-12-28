@@ -2,19 +2,28 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import type { BoutRecord } from '../data/records'
 import type { StorageRepository } from '../data/repository'
 import {
+  boutTierLabel,
   computePersonalRecords,
   exercisesWithHistory,
+  legacyBoutsInWeek,
   lightBoutIds,
   sortBoutsNewestFirst,
   summarizeBoutSets,
-  weeklyVolumeByMuscleGroup,
+  weeklyVolumeByTier,
 } from '../domain/history'
 import {
   levelById,
   type PlanExercise,
   type WorkoutProgram,
 } from '../domain/plans'
-import { seedProgram } from '../domain/seedProgram'
+import {
+  completeProgram,
+  exercisePoolById,
+  LEGACY_DAY_NAMES,
+  LEGACY_EXERCISE_NAMES,
+  middleProgram,
+  seedProgram,
+} from '../domain/seedProgram'
 import BackupDataSection from './BackupDataSection'
 
 // Code-split (task 5.4): the chart only downloads when the history
@@ -67,6 +76,14 @@ function programNames(program: WorkoutProgram): ProgramNames {
     for (const exercise of day.exercises) {
       if (!exercises.has(exercise.id)) exercises.set(exercise.id, exercise)
     }
+  }
+  // Resolve exercises the current program no longer schedules
+  // (optional skills, legacy pool) and legacy day ids.
+  for (const [id, exercise] of exercisePoolById()) {
+    if (!exercises.has(id)) exercises.set(id, exercise)
+  }
+  for (const [id, name] of Object.entries(LEGACY_DAY_NAMES)) {
+    if (!days.has(id)) days.set(id, name)
   }
   return { exercises, days }
 }
@@ -175,10 +192,16 @@ export default function HistoryView({
     chartExercise ??
     exerciseSummaries.find((summary) => summary.boutCount >= 2) ??
     exerciseSummaries[0]
-  const weeklyVolume =
+  const weeklyVolumeByTierResult =
     bouts === null
       ? []
-      : weeklyVolumeByMuscleGroup(ordered, program, referenceAt)
+      : weeklyVolumeByTier(
+          ordered,
+          { middle: middleProgram, complete: completeProgram },
+          referenceAt,
+        )
+  const legacyWeekBouts =
+    bouts === null ? [] : legacyBoutsInWeek(ordered, referenceAt)
 
   return (
     <section aria-labelledby="history-heading" className="history-view">
@@ -200,18 +223,37 @@ export default function HistoryView({
             <h3 id="history-weekly-volume-heading">Weekly volume</h3>
             <p>
               Effective sets (RIR 2 or harder) in the last 7 days, against the
-              program&apos;s planned weekly target per muscle group. Warm-up
-              sets never count as volume.
+              planned weekly target for the tier each bout was logged under.
+              Warm-up sets never count as volume; skill bouts and legacy
+              bouts are excluded from tier targets.
             </p>
-            <ul className="history-volume-list">
-              {weeklyVolume.map((row) => (
-                <li key={row.muscleGroup}>
-                  <span>
-                    {`${row.muscleGroup} ${row.completedSets} of ${row.plannedSets} sets (${VOLUME_STATUS_TEXT[row.status]})`}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {weeklyVolumeByTierResult.length === 0 ? (
+              <p>No tier-tagged bouts in the last 7 days.</p>
+            ) : (
+              weeklyVolumeByTierResult.map((entry) => (
+                <div key={entry.tier}>
+                  <h4>
+                    {entry.tier === 'complete' ? 'Complete' : 'Middle'} (
+                    {entry.boutCount} bouts)
+                  </h4>
+                  <ul className="history-volume-list">
+                    {entry.rows.map((row) => (
+                      <li key={row.muscleGroup}>
+                        <span>
+                          {`${row.muscleGroup} ${row.completedSets} of ${row.plannedSets} sets (${VOLUME_STATUS_TEXT[row.status]})`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))
+            )}
+            {legacyWeekBouts.length > 0 && (
+              <p>
+                {legacyWeekBouts.length} legacy minimum-dose bout(s) this week
+                — shown below, not compared with Middle or Complete targets.
+              </p>
+            )}
           </section>
 
           {ordered.length === 0 ? (
@@ -281,7 +323,10 @@ export default function HistoryView({
                   const level = exercise
                     ? levelById(exercise, bout.levelId)
                     : null
-                  const exerciseName = exercise?.name ?? bout.exerciseId
+                  const exerciseName =
+                    exercise?.name ??
+                    LEGACY_EXERCISE_NAMES[bout.exerciseId] ??
+                    bout.exerciseId
                   const dayName =
                     (bout.dayId !== undefined
                       ? names.days.get(bout.dayId)
@@ -297,7 +342,9 @@ export default function HistoryView({
                         >
                           {formatCompletedAt(bout.completedAt)}
                         </time>{' '}
-                        · {dayName} · {level?.name ?? bout.levelId}
+                        · {dayName} · {level?.name ?? bout.levelId} ·{' '}
+                        {boutTierLabel(bout)}
+                        {bout.partial ? ' · partial' : ''}
                       </p>
                       <p>{summarizeBoutSets(bout)}</p>
                       {lightIds.has(bout.id) ? (

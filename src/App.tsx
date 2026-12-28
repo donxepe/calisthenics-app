@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { db } from './data/db'
 import type { ProfileRecord } from './data/records'
 import { createRepository, type StorageRepository } from './data/repository'
-import { seedProgramForProfile } from './domain/seedProgram'
+import type { VolumeTier } from './domain/plans'
+import {
+  OPTIONAL_SKILL_EXERCISES,
+  seedProgramForProfile,
+} from './domain/seedProgram'
 import HistoryView from './views/HistoryView'
 import PlanView from './views/PlanView'
 import WorkoutView from './views/WorkoutView'
@@ -37,6 +41,51 @@ export default function App({ repository, profileId }: AppProps) {
   const [selectedDayId, setSelectedDayId] = useState<string | undefined>(
     undefined,
   )
+
+  // Derived program for the active profile, recomputed whenever the
+  // profile (tier, activity, or level overrides) changes.
+  const program =
+    activeProfile === null ? null : seedProgramForProfile(activeProfile)
+
+  async function handleTierChange(tier: VolumeTier): Promise<void> {
+    if (activeProfile === null) return
+    try {
+      const updated = await repo.saveProfile({
+        id: activeProfile.id,
+        name: activeProfile.name,
+        externalLowerBodyActivity: activeProfile.externalLowerBodyActivity,
+        volumeTier: tier,
+        exerciseLevels: activeProfile.exerciseLevels,
+      })
+      setActiveProfile(updated)
+      // Day ids differ between tiers, so any selected day is invalid.
+      setSelectedDayId(undefined)
+    } catch {
+      setError('Could not change the tier. Please try again.')
+    }
+  }
+
+  async function handleLevelChange(
+    exerciseId: string,
+    levelId: string,
+  ): Promise<void> {
+    if (activeProfile === null) return
+    try {
+      const updated = await repo.saveProfile({
+        id: activeProfile.id,
+        name: activeProfile.name,
+        externalLowerBodyActivity: activeProfile.externalLowerBodyActivity,
+        volumeTier: activeProfile.volumeTier,
+        exerciseLevels: {
+          ...activeProfile.exerciseLevels,
+          [exerciseId]: levelId,
+        },
+      })
+      setActiveProfile(updated)
+    } catch {
+      setError('Could not change the level. Please try again.')
+    }
+  }
 
   // Move keyboard focus to the new view's heading when the view
   // changes (task 6.2): the nav button stays mounted, so focus would
@@ -122,7 +171,11 @@ export default function App({ repository, profileId }: AppProps) {
           <PlanView
             repository={repo}
             profileId={activeProfile.id}
-            program={seedProgramForProfile(activeProfile)}
+            program={program ?? undefined}
+            onTierChange={(tier) => void handleTierChange(tier)}
+            onLevelChange={(exerciseId, levelId) =>
+              void handleLevelChange(exerciseId, levelId)
+            }
             dayId={selectedDayId}
             onDayChange={setSelectedDayId}
           />
@@ -130,13 +183,14 @@ export default function App({ repository, profileId }: AppProps) {
           <HistoryView
             repository={repo}
             profileId={activeProfile.id}
-            program={seedProgramForProfile(activeProfile)}
+            program={program ?? undefined}
           />
         ) : (
           <WorkoutView
             repository={repo}
             profileId={activeProfile.id}
-            program={seedProgramForProfile(activeProfile)}
+            program={program ?? undefined}
+            skillExercises={OPTIONAL_SKILL_EXERCISES}
             dayId={selectedDayId}
             onDayChange={setSelectedDayId}
           />

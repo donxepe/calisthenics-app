@@ -158,4 +158,119 @@ describe('end-to-end click-through (task 6.3)', () => {
     // The whole loop ran without an account or a backend call.
     expect(fetchSpy).not.toHaveBeenCalled()
   })
+
+  it('exercises Middle as the default, logs a two-set bout, switches to Complete, and labels history', async () => {
+    const { repo } = await openRepo()
+    await repo.saveProfile({ id: 'athlete-1', name: 'Athlete One' })
+    const user = userEvent.setup()
+    render(<App repository={repo} profileId="athlete-1" />)
+
+    expect(
+      await screen.findByRole('heading', { name: /today's bouts — middle day 1/i }),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Middle Day \d$/ })).toHaveLength(6)
+    expect(screen.getByRole('button', { name: 'Rest day' })).toBeDisabled()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Start bout: Pull-Up' }),
+    )
+    await user.type(await screen.findByLabelText('Reps'), '7')
+    await user.type(await screen.findByLabelText('Reps (set 2)'), '6')
+    console.log('sheet after typing:', JSON.stringify(await repo.getSheet('athlete-1', 'pullup')))
+    console.log('finish disabled?', (screen.getByRole('button', { name: 'Finish bout: Pull-Up' }) as HTMLButtonElement).disabled)
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Finish bout: Pull-Up' }),
+      ).toBeEnabled(),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Finish bout: Pull-Up' }),
+    )
+    await waitFor(async () => {
+      const bouts = await repo.getBoutsForProfile('athlete-1')
+      expect(bouts).toHaveLength(1)
+      expect(bouts[0]).toMatchObject({
+        volumeTier: 'middle',
+        track: 'hypertrophy',
+        partial: false,
+        sets: [
+          { kind: 'reps', reps: 7, rir: 1 },
+          { kind: 'reps', reps: 6, rir: 1 },
+        ],
+      })
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Plan' }))
+    await user.click(screen.getByRole('button', { name: 'Complete' }))
+    expect(await screen.findByText(/Active tier: Complete/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Workout' }))
+    expect(
+      await screen.findByRole('heading', { name: /today's bouts — complete day 1/i }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'History' }))
+    expect(
+      await screen.findByText(/2 sets · 7 reps · RIR 1, 6 reps · RIR 1/),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText(/Middle/).length).toBeGreaterThan(0)
+  })
+
+  it('exercises a chair-assisted pull-up profile and excludes front-lever skill work from tier volume', async () => {
+    const { repo } = await openRepo()
+    await repo.saveProfile({
+      id: 'athlete-1',
+      name: 'Athlete One',
+      volumeTier: 'middle',
+      exerciseLevels: { pullup: 'chair-assisted-pullup' },
+    })
+    const user = userEvent.setup()
+    render(<App repository={repo} profileId="athlete-1" />)
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Start bout: Pull-Up' }),
+    )
+    expect(screen.getByText(/Suggested target: 6–8 reps at RIR 1/)).toBeInTheDocument()
+    await user.type(await screen.findByLabelText('Reps'), '7')
+    await user.click(
+      await screen.findByRole('button', { name: 'Finish bout: Pull-Up' }),
+    )
+    await waitFor(async () => {
+      expect((await repo.getBoutsForProfile('athlete-1'))[0]?.levelId).toBe(
+        'chair-assisted-pullup',
+      )
+    })
+
+    // Skill work via the optional skill section.
+    await user.click(
+      await screen.findByRole('button', { name: 'Start bout: Front Lever' }),
+    )
+    // The pull-up bout just finished, so the interval guard asks
+    // for confirmation before the skill bout starts.
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Confirm override and start bout: Front Lever',
+      }),
+    )
+    await user.type(await screen.findByLabelText('Seconds'), '12')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Finish bout: Front Lever' }),
+      ).toBeEnabled(),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Finish bout: Front Lever' }),
+    )
+    await waitFor(async () => {
+      const skill = (await repo.getBoutsForProfile('athlete-1')).find(
+        (bout) => bout.exerciseId === 'front-lever',
+      )
+      expect(skill).toMatchObject({ track: 'skill', volumeTier: 'middle' })
+    })
+
+    await user.click(screen.getByRole('button', { name: 'History' }))
+    expect(await screen.findByText(/1 set · 12 sec · RIR 1/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Skill/).length).toBeGreaterThan(0)
+    // The skill bout does not inflate Middle weekly volume: only
+    // the pull-up bout counts, so back is 1 of 12.
+    expect(screen.getByText(/back 1 of 12 sets \(below target\)/)).toBeVisible()
+  })
 })

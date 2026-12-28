@@ -128,6 +128,8 @@ export interface WorkoutViewProps {
   profileId: string
   /** Program whose days can be selected. */
   program?: WorkoutProgram
+  /** Optional skill exercises, logged separately from tier volume. */
+  skillExercises?: readonly PlanExercise[]
   /**
    * Day to select; defaults to the program's first day. When the
    * prop changes, the selection follows it — a parent that wants a
@@ -206,6 +208,10 @@ function draftToEntry(draft: Draft, level: ProgressionLevel): LoggedSet | null {
   return level.target.kind === 'reps'
     ? { kind: 'reps', reps: primary, rir, ...loadFields }
     : { kind: 'time', seconds: primary, rir, ...loadFields }
+}
+
+function emptyDraft(level: ProgressionLevel): Draft {
+  return { primary: '', rir: String(level.rirTarget), load: '' }
 }
 
 function entryToDraft(entry: LoggedSet, allowsAddedLoad: boolean): Draft {
@@ -339,6 +345,7 @@ export default function WorkoutView({
   repository,
   profileId,
   program = seedProgram,
+  skillExercises = [],
   dayId,
   onDayChange,
   minIntervalHours,
@@ -368,7 +375,8 @@ export default function WorkoutView({
     : DEFAULT_DAILY_CAP
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [startedId, setStartedId] = useState<string | null>(null)
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  // Two drafts per started bout (one per working set), in set order.
+  const [drafts, setDrafts] = useState<Record<string, Draft[]>>({})
   const [entriesByExercise, setEntriesByExercise] = useState<
     Record<string, LoggedSet[]>
   >({})
@@ -469,11 +477,7 @@ export default function WorkoutView({
     // Started bout: rebind in place rather than discarding the bout.
     setDrafts((previous) => ({
       ...previous,
-      [exercise.id]: {
-        primary: '',
-        rir: String(nextLevel.rirTarget),
-        load: '',
-      },
+      [exercise.id]: [emptyDraft(nextLevel), emptyDraft(nextLevel)],
     }))
     setEntriesByExercise((previous) => ({ ...previous, [exercise.id]: [] }))
     try {
@@ -534,17 +538,19 @@ export default function WorkoutView({
           [exercise.id]: level.id,
         }))
       }
-      const firstEntry = sheet.entries[0]
       setEntriesByExercise((previous) => ({
         ...previous,
         [exercise.id]: sheet.entries,
       }))
+      // Restore one draft per stored entry, padded to two drafts so
+      // both working sets are always editable.
+      const restored = sheet.entries.map((entry) =>
+        entryToDraft(entry, level.allowsAddedLoad),
+      )
+      while (restored.length < 2) restored.push(emptyDraft(level))
       setDrafts((previous) => ({
         ...previous,
-        [exercise.id]:
-          firstEntry !== undefined
-            ? entryToDraft(firstEntry, level.allowsAddedLoad)
-            : { primary: '', rir: String(level.rirTarget), load: '' },
+        [exercise.id]: restored.slice(0, 2),
       }))
       setSaveError(null)
     } catch {
@@ -599,7 +605,10 @@ export default function WorkoutView({
     if (pendingGuard === null) return
     const exercise = day?.exercises.find(
       (candidate) => candidate.id === pendingGuard.exerciseId,
-    )
+    ) ??
+      skillExercises.find(
+        (candidate) => candidate.id === pendingGuard.exerciseId,
+      )
     if (exercise === undefined) {
       setPendingGuard(null)
       return
@@ -633,19 +642,27 @@ export default function WorkoutView({
     setPendingGuard(null)
   }
 
-  async function handleFinish(exercise: PlanExercise): Promise<void> {
+  async function handleFinish(
+    exercise: PlanExercise,
+    isSkill = false,
+  ): Promise<void> {
     if (finishingId !== null) return
     const level = selectedLevelFor(exercise, selectedLevelIds)
-    const draft = drafts[exercise.id]
-    // Derive from the live draft so a finish immediately after typing
+    // Derive from the live drafts so a finish immediately after typing
     // does not depend on the sheet save still being in flight.
-    const derived = draft !== undefined ? draftToEntry(draft, level) : null
+    const draftList = drafts[exercise.id]
     const sets =
-      derived !== null ? [derived] : (entriesByExercise[exercise.id] ?? [])
-    if (sets.length !== 1) {
+      draftList !== undefined
+        ? draftList.flatMap((draft) => {
+            const entry = draftToEntry(draft, level)
+            return entry === null ? [] : [entry]
+          })
+        : (entriesByExercise[exercise.id] ?? [])
+    if (sets.length === 0) {
       setSaveError('Enter reps or seconds and RIR before finishing the bout.')
       return
     }
+    const partial = sets.length < 2
     const suggestion = suggestions[exercise.id]
     setFinishingId(exercise.id)
     setSaveError(null)
@@ -655,11 +672,14 @@ export default function WorkoutView({
         id: `bout-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
         profileId,
         exerciseId: exercise.id,
-        ...(day !== undefined ? { dayId: day.id } : {}),
+        ...(!isSkill && day !== undefined ? { dayId: day.id } : {}),
         levelId: level.id,
         completedAt: Date.now(),
-        // Frozen copy of the single logged entry.
+        // Frozen copy of the logged working sets (one or two).
         sets: sets.map((set) => ({ ...set })),
+        volumeTier: program.volumeTier,
+        track: isSkill ? 'skill' : 'hypertrophy',
+        partial,
         // A confirmed guard override is recorded on the finished bout.
         ...(overrides?.intervalOverride
           ? { intervalOverride: true as const }
@@ -679,7 +699,7 @@ export default function WorkoutView({
       // the local in-progress state for this exercise.
       setDrafts((previous) => ({
         ...previous,
-        [exercise.id]: { primary: '', rir: String(level.rirTarget), load: '' },
+        [exercise.id]: [emptyDraft(level), emptyDraft(level)],
       }))
       setEntriesByExercise((previous) => ({ ...previous, [exercise.id]: [] }))
       setSuggestions((previous) => {
@@ -708,12 +728,18 @@ export default function WorkoutView({
 
   async function handleDraftChange(
     exercise: PlanExercise,
+    setIndex: number,
     next: Draft,
   ): Promise<void> {
-    setDrafts((previous) => ({ ...previous, [exercise.id]: next }))
+    const current = drafts[exercise.id] ?? [emptyDraft(selectedLevelFor(exercise, selectedLevelIds)), emptyDraft(selectedLevelFor(exercise, selectedLevelIds))]
+    const updated = [...current]
+    updated[setIndex] = next
+    setDrafts((previous) => ({ ...previous, [exercise.id]: updated }))
     const level = selectedLevelFor(exercise, selectedLevelIds)
-    const entry = draftToEntry(next, level)
-    const entries = entry === null ? [] : [entry]
+    const entries = updated.flatMap((draft) => {
+      const entry = draftToEntry(draft, level)
+      return entry === null ? [] : [entry]
+    })
     setEntriesByExercise((previous) => ({
       ...previous,
       [exercise.id]: entries,
@@ -722,7 +748,9 @@ export default function WorkoutView({
       await saveSheetSerialized(exercise.id, {
         profileId,
         exerciseId: exercise.id,
-        ...(day !== undefined ? { dayId: day.id } : {}),
+        ...(day?.exercises.some((candidate) => candidate.id === exercise.id)
+          ? { dayId: day.id }
+          : {}),
         levelId: level.id,
         entries,
       })
@@ -748,12 +776,24 @@ export default function WorkoutView({
       <h2 id="today-bouts-heading" tabIndex={-1}>
         Today's bouts — {day.name}
       </h2>
-      <p>One working set per bout. Start a bout when you are ready.</p>
+      <p>
+        Two working sets per bout. Tier:{' '}
+        {program.volumeTier === 'complete' ? 'Complete' : 'Middle'} — six
+        training days plus one rest day. Start a bout when you are ready.
+      </p>
       <DaySelector
         days={program.days}
         selectedDayId={day.id}
         onSelect={selectDay}
       />
+      <div className="rest-day">
+        <button type="button" disabled aria-disabled="true">
+          Rest day
+        </button>{' '}
+        <span>
+          Rest day — no bouts planned. The rest day cannot start a bout.
+        </span>
+      </div>
       {saveError !== null && <p role="alert">{saveError}</p>}
       {finishedMessage !== null && <p role="status">{finishedMessage}</p>}
       <ul className="bout-list">
@@ -768,11 +808,8 @@ export default function WorkoutView({
           const started = startedId === exercise.id
           // Fallback draft for a not-yet-started exercise; starting a
           // bout always replaces it (see handleStart).
-          const draft: Draft = drafts[exercise.id] ?? {
-            primary: '',
-            rir: String(level.rirTarget),
-            load: '',
-          }
+          const draftList: Draft[] =
+            drafts[exercise.id] ?? [emptyDraft(level), emptyDraft(level)]
           const entries = entriesByExercise[exercise.id] ?? []
           const warmUps = resolveWarmUpSets(exercise)
           const suggestion = suggestions[exercise.id]
@@ -901,13 +938,14 @@ export default function WorkoutView({
 
                   {started && (
                     <section
-                      aria-label={`Working set for ${exercise.name}`}
+                      aria-label={`Working sets for ${exercise.name}`}
                       className="working-set"
                     >
-                      <h4>Working set</h4>
+                      <h4>Working sets</h4>
                       <p>
-                        One working set. Target: {formatTarget(level.target)} at
-                        RIR {level.rirTarget}.
+                        Two working sets. Target: {formatTarget(level.target)}{' '}
+                        at RIR {level.rirTarget}. Finishing with only one
+                        set saves a partial bout.
                       </p>
                       {suggestion !== undefined && (
                         <p>
@@ -917,81 +955,104 @@ export default function WorkoutView({
                           enter a value.
                         </p>
                       )}
-                      <div>
-                        <label htmlFor={`primary-${exercise.id}`}>
-                          {level.target.kind === 'reps' ? 'Reps' : 'Seconds'}
-                        </label>{' '}
-                        <input
-                          id={`primary-${exercise.id}`}
-                          type="number"
-                          inputMode="numeric"
-                          min={1}
-                          step={1}
-                          placeholder={primaryPlaceholder(suggestion, level)}
-                          value={draft.primary}
-                          onChange={(event) =>
-                            void handleDraftChange(exercise, {
-                              ...draft,
-                              primary: event.target.value,
-                            })
-                          }
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor={`rir-${exercise.id}`}>RIR</label>{' '}
-                        <input
-                          id={`rir-${exercise.id}`}
-                          type="number"
-                          inputMode="numeric"
-                          min={0}
-                          max={4}
-                          step={1}
-                          value={draft.rir}
-                          onChange={(event) =>
-                            void handleDraftChange(exercise, {
-                              ...draft,
-                              rir: event.target.value,
-                            })
-                          }
-                        />
-                      </div>
-                      {level.allowsAddedLoad &&
-                        level.addedLoadUnit !== undefined && (
-                          <div>
-                            <label htmlFor={`added-load-${exercise.id}`}>
-                              Added load ({level.addedLoadUnit})
-                            </label>{' '}
-                            <input
-                              id={`added-load-${exercise.id}`}
-                              type="number"
-                              inputMode="decimal"
-                              min={0}
-                              step="any"
-                              {...(loadPlaceholder(suggestion, level) !==
-                              undefined
-                                ? {
-                                    placeholder: loadPlaceholder(
-                                      suggestion,
-                                      level,
-                                    ),
-                                  }
-                                : {})}
-                              value={draft.load}
-                              onChange={(event) =>
-                                void handleDraftChange(exercise, {
-                                  ...draft,
-                                  load: event.target.value,
-                                })
-                              }
-                            />{' '}
-                            <span>Optional — leave blank for bodyweight.</span>
+                      {[0, 1].map((setIndex) => {
+                        const setDraft =
+                          draftList[setIndex] ?? emptyDraft(level)
+                        const suffix = setIndex === 0 ? '' : '-2'
+                        const primaryLabel =
+                          setIndex === 0
+                            ? level.target.kind === 'reps'
+                              ? 'Reps'
+                              : 'Seconds'
+                            : `${level.target.kind === 'reps' ? 'Reps' : 'Seconds'} (set 2)`
+                        return (
+                          <div key={setIndex} className="working-set-entry">
+                            <h5>Working set {setIndex + 1}</h5>
+                            <div>
+                              <label htmlFor={`primary${suffix}-${exercise.id}`}>
+                                {primaryLabel}
+                              </label>{' '}
+                              <input
+                                id={`primary${suffix}-${exercise.id}`}
+                                type="number"
+                                inputMode="numeric"
+                                min={1}
+                                step={1}
+                                placeholder={primaryPlaceholder(suggestion, level)}
+                                value={setDraft.primary}
+                                onChange={(event) =>
+                                  void handleDraftChange(exercise, setIndex, {
+                                    ...setDraft,
+                                    primary: event.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor={`rir${suffix}-${exercise.id}`}>
+                                {setIndex === 0 ? 'RIR' : 'RIR (set 2)'}
+                              </label>{' '}
+                              <input
+                                id={`rir${suffix}-${exercise.id}`}
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                max={4}
+                                step={1}
+                                value={setDraft.rir}
+                                onChange={(event) =>
+                                  void handleDraftChange(exercise, setIndex, {
+                                    ...setDraft,
+                                    rir: event.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+                            {level.allowsAddedLoad &&
+                              level.addedLoadUnit !== undefined && (
+                                <div>
+                                  <label htmlFor={`added-load${suffix}-${exercise.id}`}>
+                                    {setIndex === 0
+                                      ? `Added load (${level.addedLoadUnit})`
+                                      : `Added load (set 2, ${level.addedLoadUnit})`}
+                                  </label>{' '}
+                                  <input
+                                    id={`added-load${suffix}-${exercise.id}`}
+                                    type="number"
+                                    inputMode="decimal"
+                                    min={0}
+                                    step="any"
+                                    {...(setIndex === 0 &&
+                                    loadPlaceholder(suggestion, level) !==
+                                      undefined
+                                      ? {
+                                          placeholder: loadPlaceholder(
+                                            suggestion,
+                                            level,
+                                          ),
+                                        }
+                                      : {})}
+                                    value={setDraft.load}
+                                    onChange={(event) =>
+                                      void handleDraftChange(exercise, setIndex, {
+                                        ...setDraft,
+                                        load: event.target.value,
+                                      })
+                                    }
+                                  />{' '}
+                                  <span>
+                                    Optional — leave blank for bodyweight.
+                                  </span>
+                                </div>
+                              )}
                           </div>
-                        )}
+                        )
+                      })}
                       <p>Bout in progress — entries are saved as you type.</p>
                       <button
                         type="button"
                         disabled={
-                          entries.length !== 1 || finishingId === exercise.id
+                          entries.length === 0 || finishingId === exercise.id
                         }
                         onClick={() => void handleFinish(exercise)}
                       >
@@ -999,7 +1060,7 @@ export default function WorkoutView({
                           ? `Finishing bout: ${exercise.name}`
                           : `Finish bout: ${exercise.name}`}
                       </button>
-                      {entries.length !== 1 && (
+                      {entries.length === 0 && (
                         <p>Enter a value to finish this bout.</p>
                       )}
                     </section>
@@ -1057,6 +1118,178 @@ export default function WorkoutView({
           )
         })}
       </ul>
+      {skillExercises.length > 0 && (
+        <section aria-labelledby="skill-heading" className="skill-work">
+          <h3 id="skill-heading">Optional skill work</h3>
+          <p>
+            Skill bouts are logged separately and do not count toward tier
+            weekly volume, adherence, or muscle-group targets.
+          </p>
+          <ul className="skill-list">
+            {skillExercises.map((exercise) => {
+              const level = selectedLevelFor(exercise, selectedLevelIds)
+              const started = startedId === exercise.id
+              const draftList: Draft[] =
+                drafts[exercise.id] ?? [emptyDraft(level), emptyDraft(level)]
+              const entries = entriesByExercise[exercise.id] ?? []
+              return (
+                <li key={exercise.id} className="bout skill-bout">
+                  <h3>{exercise.name}</h3>
+                  <p>
+                    Skill · Level: {level.name} · Target:{' '}
+                    {formatTarget(level.target)} at RIR {level.rirTarget}
+                  </p>
+                  <button
+                    type="button"
+                    id={`start-bout-${exercise.id}`}
+                    onClick={() => void handleStart(exercise)}
+                  >
+                    {started
+                      ? `Resume bout: ${exercise.name}`
+                      : `Start bout: ${exercise.name}`}
+                  </button>
+                  {started && (
+                    <section
+                      aria-label={`Working sets for ${exercise.name}`}
+                      className="working-set"
+                    >
+                      {suggestions[exercise.id] !== undefined && (
+                        <p>
+                          Suggestion:{' '}
+                          {suggestionText(
+                            exercise,
+                            suggestions[exercise.id] as BoutSuggestion,
+                            level,
+                          )}
+                        </p>
+                      )}
+                      {[0, 1].map((setIndex) => {
+                        const setDraft =
+                          draftList[setIndex] ?? emptyDraft(level)
+                        const suffix = setIndex === 0 ? '' : '-2'
+                        return (
+                          <div key={setIndex} className="working-set-entry">
+                            <h5>Working set {setIndex + 1}</h5>
+                            <div>
+                              <label
+                                htmlFor={`primary${suffix}-${exercise.id}`}
+                              >
+                                {setIndex === 0
+                                  ? level.target.kind === 'reps'
+                                    ? 'Reps'
+                                    : 'Seconds'
+                                  : `${level.target.kind === 'reps' ? 'Reps' : 'Seconds'} (set 2)`}
+                              </label>{' '}
+                              <input
+                                id={`primary${suffix}-${exercise.id}`}
+                                type="number"
+                                inputMode="numeric"
+                                min={1}
+                                step={1}
+                                placeholder={
+                                  setIndex === 0
+                                    ? primaryPlaceholder(
+                                        suggestions[exercise.id],
+                                        level,
+                                      )
+                                    : undefined
+                                }
+                                value={setDraft.primary}
+                                onChange={(event) =>
+                                  void handleDraftChange(exercise, setIndex, {
+                                    ...setDraft,
+                                    primary: event.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor={`rir${suffix}-${exercise.id}`}>
+                                {setIndex === 0 ? 'RIR' : 'RIR (set 2)'}
+                              </label>{' '}
+                              <input
+                                id={`rir${suffix}-${exercise.id}`}
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                max={4}
+                                step={1}
+                                value={setDraft.rir}
+                                onChange={(event) =>
+                                  void handleDraftChange(exercise, setIndex, {
+                                    ...setDraft,
+                                    rir: event.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+                          </div>
+                        )
+                      })}
+                      <button
+                        type="button"
+                        disabled={
+                          entries.length === 0 || finishingId === exercise.id
+                        }
+                        onClick={() => void handleFinish(exercise, true)}
+                      >
+                        {`Finish bout: ${exercise.name}`}
+                      </button>
+                    </section>
+                  )}
+                  {pendingGuard?.exerciseId === exercise.id && (
+                    <section
+                      aria-label={`Warning before starting ${exercise.name}`}
+                      className="guard-warning"
+                      role="alert"
+                    >
+                      <h4>Warning: guard override needed</h4>
+                      <p>
+                        Starting {exercise.name} now would override a
+                        microdosing guard. Confirming records the override on
+                        the finished bout.
+                      </p>
+                      <ul>
+                        {pendingGuard.intervalChecks.map((check) => (
+                          <li key={`interval-${check.muscleGroup}`}>
+                            {check.muscleGroup}: only{' '}
+                            {formatInterval(check.intervalMs ?? 0)} since the
+                            last bout — less than the {check.minIntervalHours}{' '}
+                            hour{check.minIntervalHours === 1 ? '' : 's'}{' '}
+                            minimum interval.
+                            {check.nextAllowedAt !== null &&
+                              ` Earliest next bout: ${new Date(
+                                check.nextAllowedAt,
+                              ).toLocaleTimeString()}.`}
+                          </li>
+                        ))}
+                        {pendingGuard.capChecks.map((check) => (
+                          <li key={`cap-${check.muscleGroup}`}>
+                            Daily cap reached for {check.muscleGroup}:{' '}
+                            {check.count} effective sets today (cap {check.cap}
+                            ). Starting another bout exceeds the daily cap.
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="bout-actions">
+                        <button
+                          type="button"
+                          onClick={() => void handleConfirmGuard()}
+                        >
+                          Confirm override and start bout: {exercise.name}
+                        </button>
+                        <button type="button" onClick={handleCancelGuard}>
+                          Cancel start: {exercise.name}
+                        </button>
+                      </div>
+                    </section>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
     </section>
   )
 }

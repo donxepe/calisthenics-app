@@ -18,7 +18,8 @@ import {
   isEffectiveVolumeBout,
   isEffectiveVolumeSet,
   isIntervalSatisfied,
-  isOneWorkingSetBout,
+  isPartialBout,
+  isTwoWorkingSetBout,
   isPracticeSet,
   isTargetBout,
   isTargetRir,
@@ -85,18 +86,18 @@ function planExercise(weeklyBouts: PlanExercise['weeklyBouts']): PlanExercise {
       policy: 'standard',
       sets: [{ kind: 'reps', amount: 5, intensity: 'light' }],
     },
-    workingSets: 1,
+    workingSets: 2,
     weeklyBouts,
   }
 }
 
 describe('defaults', () => {
-  it('defaults to a 2–3 weekly dose, one set at RIR 1, 2h interval, cap 2', () => {
+  it('defaults to a 2–3 weekly dose, two sets at RIR 1, 2h interval, cap 4', () => {
     expect(DEFAULT_MIN_INTERVAL_HOURS).toBe(2)
     expect(MAX_MIN_INTERVAL_HOURS).toBe(4)
     expect(DAILY_CAP_MIN).toBe(2)
     expect(DAILY_CAP_MAX).toBe(4)
-    expect(DEFAULT_DAILY_CAP).toBe(2)
+    expect(DEFAULT_DAILY_CAP).toBe(4)
     expect(EFFECTIVE_VOLUME_MAX_RIR).toBe(2)
     expect(isWithinWeeklyDose(2)).toBe(true)
     expect(isWithinWeeklyDose(3)).toBe(true)
@@ -135,16 +136,24 @@ describe('RIR and effective volume', () => {
     expect(isValidRir(4)).toBe(true)
   })
 
-  it('requires exactly one working set per bout, at RIR 1 for a target bout', () => {
-    expect(isOneWorkingSetBout(bout())).toBe(true)
-    expect(isTargetBout(bout())).toBe(true)
-    expect(isOneWorkingSetBout(bout({ sets: [] }))).toBe(false)
-    expect(isOneWorkingSetBout(bout({ sets: [repSet(1), repSet(1)] }))).toBe(
-      false,
-    )
-    expect(isTargetBout(bout({ sets: [repSet(1), repSet(1)] }))).toBe(false)
-    expect(isTargetBout(bout({ sets: [repSet(2)] }))).toBe(false)
-    expect(isTargetBout(bout({ sets: [repSet(4)] }))).toBe(false)
+  it('requires exactly two working sets per bout, at RIR 1 for a target bout', () => {
+    const twoSet = bout({ sets: [repSet(1), repSet(1)] })
+    expect(isTwoWorkingSetBout(twoSet)).toBe(true)
+    expect(isTargetBout(twoSet)).toBe(true)
+    expect(isTwoWorkingSetBout(bout({ sets: [] }))).toBe(false)
+    expect(isTwoWorkingSetBout(bout({ sets: [repSet(1)] }))).toBe(false)
+    expect(
+      isTwoWorkingSetBout(bout({ sets: [repSet(1), repSet(1), repSet(1)] })),
+    ).toBe(false)
+    expect(isTargetBout(bout({ sets: [repSet(1)] }))).toBe(false)
+    expect(isTargetBout(bout({ sets: [repSet(2), repSet(2)] }))).toBe(false)
+    expect(isTargetBout(bout({ sets: [repSet(4), repSet(4)] }))).toBe(false)
+  })
+
+  it('marks a bout with fewer than two sets as partial', () => {
+    expect(isPartialBout(bout({ sets: [repSet(1)] }))).toBe(true)
+    expect(isPartialBout(bout({ sets: [repSet(1), repSet(1)] }))).toBe(false)
+    expect(isPartialBout({ ...bout(), partial: true })).toBe(true)
   })
 
   it('counts effective sets per bout and across bouts, excluding practice', () => {
@@ -330,14 +339,22 @@ describe('daily cap', () => {
     expect(isDailyCapReached(two, 'chest', at, 4)).toBe(false)
   })
 
-  it('uses the conservative default cap of 2', () => {
+  it('uses the default cap of 4', () => {
     const bouts = [
       bout({ completedAt: 3 * DAY }),
       bout({ completedAt: 3 * DAY + HOUR }),
     ]
 
     expect(checkDailyCap(bouts, 'chest', 3 * DAY).cap).toBe(DEFAULT_DAILY_CAP)
-    expect(isDailyCapReached(bouts, 'chest', 3 * DAY)).toBe(true)
+    expect(checkDailyCap(bouts, 'chest', 3 * DAY).cap).toBe(4)
+    expect(isDailyCapReached(bouts, 'chest', 3 * DAY)).toBe(false)
+    expect(
+      isDailyCapReached(
+        [...bouts, bout({ completedAt: 3 * DAY + 2 * HOUR }), bout({ completedAt: 3 * DAY + 3 * HOUR })],
+        'chest',
+        3 * DAY,
+      ),
+    ).toBe(true)
   })
 
   it('reaches the cap of 4 with four chest sets, per the spec scenario', () => {

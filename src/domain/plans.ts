@@ -11,15 +11,17 @@ import { z } from 'zod'
  * Invariants encoded here:
  * - Stable kebab-case IDs, never array positions, so logs keyed by
  *   exercise ID survive plan reorders.
- * - A bout is exactly one working set; warm-up sets never count as
+ * - A bout is exactly two working sets; warm-up sets never count as
  *   working volume.
  * - Dynamic (non-isometric) targets default to the 6-8 rep
  *   stimulus-to-fatigue range at RIR 1; isometric targets use seconds.
  * - The current progression level is the source of truth for an
  *   exercise's target, cue, RIR, and added-load availability.
- * - Isolation exercises exist only as gap-fill metadata: they must
- *   declare which muscle groups they fill and must not target a
- *   muscle already covered by a multi-joint exercise on the same day.
+ * - Isolation exercises exist only as gap-fill or shoulder-health
+ *   metadata: they must declare which muscle groups they fill, and
+ *   must not target a muscle already covered by a multi-joint
+ *   exercise on the same day unless they carry a shoulder-health
+ *   rationale.
  */
 
 /** Default stimulus-to-fatigue range for dynamic exercises. */
@@ -28,11 +30,50 @@ export const DEFAULT_REP_RANGE = { minReps: 6, maxReps: 8 } as const
 /** Default effort target for a working set. */
 export const DEFAULT_RIR = 1
 
-/** Default micro-bout dose: 2-3 bouts per exercise per week. */
+/** Default weekly dose: 2-3 bouts per exercise per week. */
 export const DEFAULT_WEEKLY_BOUTS = { min: 2, max: 3 } as const
 
-/** One working set per bout. Warm-ups are never working volume. */
-export const WORKING_SETS_PER_BOUT = 1
+/** Two working sets per bout. Warm-ups are never working volume. */
+export const WORKING_SETS_PER_BOUT = 2
+
+/** Hypertrophy volume tiers: Middle (48 sets/week) and Complete (72). */
+export const volumeTierSchema = z.enum(['middle', 'complete'])
+export type VolumeTier = z.infer<typeof volumeTierSchema>
+
+export const VOLUME_TIERS: readonly VolumeTier[] = ['middle', 'complete']
+
+/** Default tier for a profile with no selected tier. */
+export const DEFAULT_VOLUME_TIER: VolumeTier = 'middle'
+
+/** Human-readable tier labels, in display order. */
+export const VOLUME_TIER_LABELS: Record<VolumeTier, string> = {
+  middle: 'Middle',
+  complete: 'Complete',
+}
+
+export function isVolumeTier(value: unknown): value is VolumeTier {
+  return value === 'middle' || value === 'complete'
+}
+
+/**
+ * Resolve an optional tier value: `undefined` means the setting was
+ * not supplied and defaults to `middle`. Any other value must be one
+ * of the two tiers; silently coercing a typo would pick the wrong
+ * program, so it throws.
+ */
+export function resolveVolumeTier(value?: unknown): VolumeTier {
+  if (value === undefined) return DEFAULT_VOLUME_TIER
+  if (isVolumeTier(value)) return value
+  throw new RangeError(
+    `volumeTier must be one of ${VOLUME_TIERS.join(', ')}; got ${JSON.stringify(value) ?? String(value)}`,
+  )
+}
+
+/** Training days per week for every tier (six training, one rest). */
+export const TRAINING_DAYS_PER_WEEK = 6
+
+/** Rest days per week for every tier (six training, one rest). */
+export const REST_DAYS_PER_WEEK = 1
 
 export const muscleGroupSchema = z.enum([
   'chest',
@@ -350,9 +391,28 @@ export const workoutProgramSchema = z
   .object({
     id: stableIdSchema,
     name: nonEmptyStringSchema,
+    /** Volume tier this program belongs to: `middle` or `complete`. */
+    volumeTier: volumeTierSchema,
+    /** Six training days plus one rest day per week. */
+    trainingDaysPerWeek: z.literal(TRAINING_DAYS_PER_WEEK),
+    restDaysPerWeek: z.literal(REST_DAYS_PER_WEEK),
     days: z.array(planDaySchema).min(1),
   })
   .superRefine((program, ctx) => {
+    if (program.days.length !== program.trainingDaysPerWeek) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['days'],
+        message: `program must have exactly ${program.trainingDaysPerWeek} training days, got ${program.days.length}`,
+      })
+    }
+    if (program.trainingDaysPerWeek + program.restDaysPerWeek !== 7) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['trainingDaysPerWeek'],
+        message: 'trainingDaysPerWeek + restDaysPerWeek must equal 7',
+      })
+    }
     const seen = new Set<string>()
     for (const [index, day] of program.days.entries()) {
       if (seen.has(day.id)) {
@@ -366,6 +426,21 @@ export const workoutProgramSchema = z
     }
   })
 export type WorkoutProgram = z.infer<typeof workoutProgramSchema>
+
+/** Total planned working sets in one week of a program (two per bout). */
+export function programWeeklyWorkingSets(program: WorkoutProgram): number {
+  return (
+    program.days.reduce(
+      (total, day) => total + day.exercises.length,
+      0,
+    ) * WORKING_SETS_PER_BOUT
+  )
+}
+
+/** Total planned bouts in one week of a program. */
+export function programWeeklyBouts(program: WorkoutProgram): number {
+  return program.days.reduce((total, day) => total + day.exercises.length, 0)
+}
 
 // ---------------------------------------------------------------------------
 // Validation results
@@ -758,12 +833,20 @@ export function assessDay(day: PlanDay): DayCompoundAssessment {
     isolationCount: iso.length,
     compoundBias: multiJointCount > iso.length,
     compoundFirst,
-    gapFillViolations: iso.flatMap((exercise) => {
-      const fills = exercise.isolation?.fillsMuscleGroups ?? []
-      return fills.length > 0 &&
-        fills.every((muscle) => covered.includes(muscle))
-        ? [{ exerciseId: exercise.id, fillsMuscleGroups: [...fills] }]
-        : []
-    }),
-  }
+  gapFillViolations: iso.flatMap((exercise) => {
+    const fills = exercise.isolation?.fillsMuscleGroups ?? []
+    // Shoulder-health isolation work is allowed to target a muscle
+    // already covered by a multi-joint exercise: it is direct
+    // shoulder-health / balanced hypertrophy work, not a gap fill.
+    if (
+      exercise.isolation?.rationale?.toLowerCase().includes('shoulder')
+    ) {
+      return []
+    }
+    return fills.length > 0 &&
+      fills.every((muscle) => covered.includes(muscle))
+      ? [{ exerciseId: exercise.id, fillsMuscleGroups: [...fills] }]
+      : []
+  }),
+}
 }

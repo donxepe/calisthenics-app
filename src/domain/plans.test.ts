@@ -132,7 +132,17 @@ function validDay(): Raw {
 }
 
 function validProgram(): Raw {
-  return { id: 'seed', name: 'Seed Program', days: [validDay()] }
+  return {
+    id: 'seed',
+    name: 'Seed Program',
+    volumeTier: 'middle',
+    trainingDaysPerWeek: 6,
+    restDaysPerWeek: 1,
+    days: Array.from({ length: 6 }, (_, index) => ({
+      ...validDay(),
+      id: `day-${String.fromCharCode(97 + index)}`,
+    })),
+  }
 }
 
 function parseValid(raw: Raw): PlanExercise {
@@ -143,12 +153,22 @@ function parseValid(raw: Raw): PlanExercise {
 }
 
 function parseValidDay(raw: Raw): PlanDay {
-  const program = parseProgram({ id: 'seed', name: 'Seed', days: [raw] })
+  const program = parseProgram({
+    id: 'seed',
+    name: 'Seed',
+    volumeTier: 'middle',
+    trainingDaysPerWeek: 6,
+    restDaysPerWeek: 1,
+    days: Array.from({ length: 6 }, (_, index) => ({
+      ...raw,
+      id: `day-${String.fromCharCode(97 + index)}`,
+    })),
+  })
   return program.days[0] as PlanDay
 }
 
 describe('valid plan data', () => {
-  it('applies the 6-8 rep, RIR 1, one-set and 2-3 bout defaults', () => {
+  it('applies the 6-8 rep, RIR 1, two-set and 2-3 bout defaults', () => {
     const exercise = parseValid(validRepExercise())
     const level = currentLevel(exercise)
 
@@ -158,7 +178,7 @@ describe('valid plan data', () => {
       maxReps: DEFAULT_REP_RANGE.maxReps,
     })
     expect(level.rirTarget).toBe(1)
-    expect(exercise.workingSets).toBe(1)
+    expect(exercise.workingSets).toBe(2)
     expect(exercise.weeklyBouts).toEqual({ min: 2, max: 3 })
     expect(currentLevel(exercise).id).toBe('pullup')
     expect(regressionLevel(exercise)?.id).toBe('dead-hang')
@@ -213,10 +233,32 @@ describe('valid plan data', () => {
   it('validates a whole program and exposes its days', () => {
     const result = validateProgram(validProgram())
     expect(result.isValid).toBe(true)
-    expect(result.program?.days).toHaveLength(1)
+    expect(result.program?.days).toHaveLength(6)
+    expect(result.program?.volumeTier).toBe('middle')
+    expect(result.program?.trainingDaysPerWeek).toBe(6)
+    expect(result.program?.restDaysPerWeek).toBe(1)
     expect(result.flaggedExercises).toEqual([])
-    expect(result.days).toHaveLength(1)
-    expect(getLoggableDays(validProgram())).toHaveLength(1)
+    expect(result.days).toHaveLength(6)
+    expect(getLoggableDays(validProgram())).toHaveLength(6)
+  })
+
+  it('rejects missing or malformed tier and cadence data', () => {
+    const missingTier = clone(validProgram())
+    delete missingTier.volumeTier
+    expect(validateProgram(missingTier).isValid).toBe(false)
+
+    const badTier = clone(validProgram())
+    badTier.volumeTier = 'minimum'
+    expect(validateProgram(badTier).isValid).toBe(false)
+
+    const badRest = clone(validProgram())
+    badRest.restDaysPerWeek = 2
+    expect(validateProgram(badRest).isValid).toBe(false)
+
+    const fiveDays = clone(validProgram())
+    ;(fiveDays.days as Raw[]).pop()
+    expect(validateProgram(fiveDays).isValid).toBe(false)
+    expect(() => parseProgram(fiveDays)).toThrow()
   })
 
   it('assesses a compound-first day with a genuine gap-fill', () => {
@@ -258,7 +300,8 @@ describe('invalid plan entries are flagged and not loggable', () => {
     ],
     ['unknown muscle', (raw: Raw) => (raw.muscleTargets = ['back', 'moon'])],
     ['negative working sets', (raw: Raw) => (raw.workingSets = -1)],
-    ['more than one working set', (raw: Raw) => (raw.workingSets = 2)],
+    ['more than two working sets', (raw: Raw) => (raw.workingSets = 3)],
+    ['one working set (old model)', (raw: Raw) => (raw.workingSets = 1)],
     [
       'inverted rep range',
       (raw: Raw) =>

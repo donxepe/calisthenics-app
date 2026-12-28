@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  boutTier,
+  boutTrack,
   emptySheet,
+  isPartialBoutRecord,
   migrateBout,
   migrateProfile,
   migrateSheet,
@@ -15,10 +18,40 @@ describe('migrateProfile', () => {
       id: 'athlete-1',
       name: 'Athlete One',
       externalLowerBodyActivity: 'low' as const,
+      volumeTier: 'complete' as const,
+      exerciseLevels: { pullup: 'scapular-pull' },
       createdAt: 100,
       updatedAt: 200,
     }
     expect(migrateProfile(profile)).toEqual(profile)
+  })
+
+  it('defaults old profiles without tier or level fields to Middle with no overrides', () => {
+    const migrated = migrateProfile({
+      schemaVersion: SCHEMA_VERSION,
+      id: 'athlete-1',
+      name: 'Athlete One',
+      externalLowerBodyActivity: 'low',
+      createdAt: 100,
+      updatedAt: 200,
+    })
+    expect(migrated?.volumeTier).toBe('middle')
+    expect(migrated?.exerciseLevels).toEqual({})
+    expect(
+      migrateProfile({ id: 'a', name: 'A', legsActivity: 'high' })
+        ?.volumeTier,
+    ).toBe('middle')
+  })
+
+  it('keeps a valid tier and level overrides on legacy migration', () => {
+    const migrated = migrateProfile({
+      id: 'a',
+      name: 'A',
+      volumeTier: 'complete',
+      exerciseLevels: { pullup: 'negative-pullup', bad: 42 },
+    })
+    expect(migrated?.volumeTier).toBe('complete')
+    expect(migrated?.exerciseLevels).toEqual({ pullup: 'negative-pullup' })
   })
 
   it('migrates a v1 profile with legsActivity on read', () => {
@@ -76,6 +109,47 @@ describe('migrateBout', () => {
       sets: [{ kind: 'reps' as const, reps: 8, rir: 1 }],
     }
     expect(migrateBout(bout)).toEqual(bout)
+  })
+
+  it('keeps tier, track, and partial fields on current bouts and labels legacy bouts', () => {
+    const tagged = {
+      schemaVersion: SCHEMA_VERSION,
+      id: 'bout-2',
+      profileId: 'athlete-1',
+      exerciseId: 'front-lever',
+      levelId: 'front-lever',
+      completedAt: 1_700_000_000_000,
+      sets: [{ kind: 'time' as const, seconds: 12, rir: 1 }],
+      volumeTier: 'complete' as const,
+      track: 'skill' as const,
+      partial: true,
+    }
+    expect(migrateBout(tagged)).toEqual(tagged)
+    expect(boutTier(tagged)).toBe('complete')
+    expect(boutTrack(tagged)).toBe('skill')
+    expect(isPartialBoutRecord(tagged)).toBe(true)
+
+    const legacy = {
+      schemaVersion: SCHEMA_VERSION,
+      id: 'bout-3',
+      volumeTier: undefined,
+      profileId: 'athlete-1',
+      exerciseId: 'pullup',
+      levelId: 'pullup',
+      completedAt: 1_700_000_000_000,
+      sets: [{ kind: 'reps' as const, reps: 8, rir: 1 }],
+    }
+    expect(boutTier(legacy)).toBe('legacy')
+    expect(boutTrack(legacy)).toBe('legacy')
+    expect(isPartialBoutRecord(legacy)).toBe(true)
+    expect(
+      isPartialBoutRecord({
+        sets: [
+          { kind: 'reps', reps: 8, rir: 1 },
+          { kind: 'reps', reps: 6, rir: 1 },
+        ],
+      }),
+    ).toBe(false)
   })
 
   it('migrates a v1 flat rep bout: date, load and day become sets/completedAt/dayId', () => {

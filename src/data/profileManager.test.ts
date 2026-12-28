@@ -50,6 +50,8 @@ describe('profile creation', () => {
       id: 'athlete-one-a1',
       name: 'Athlete One',
       externalLowerBodyActivity: 'normal',
+      volumeTier: 'middle',
+      exerciseLevels: {},
     })
     expect(manager.getActiveProfileId()).toBe('athlete-one-a1')
     expect(await manager.getActiveProfile()).toMatchObject({
@@ -203,9 +205,9 @@ describe('seed-plan variants', () => {
       externalLowerBodyActivity: 'high',
     })
 
-    expect((await manager.activeSeedProgram())?.id).toBe('seed-program-high')
+    expect((await manager.activeSeedProgram())?.id).toBe('middle-program-high')
     await manager.selectProfile(low.id)
-    expect((await manager.activeSeedProgram())?.id).toBe('seed-program-low')
+    expect((await manager.activeSeedProgram())?.id).toBe('middle-program-low')
     await manager.selectProfile(high.id)
 
     const before = await manager.getActiveProfile()
@@ -220,7 +222,7 @@ describe('seed-plan variants', () => {
     })
     // An activity change preserves identity and creation time.
     expect(updated.createdAt).toBe(before?.createdAt)
-    expect((await manager.activeSeedProgram())?.id).toBe('seed-program')
+    expect((await manager.activeSeedProgram())?.id).toBe('middle-program')
   })
 
   it('rejects activity updates for unknown profiles and invalid levels', async () => {
@@ -242,6 +244,63 @@ describe('seed-plan variants', () => {
 })
 
 describe('export and import with profiles', () => {
+  it('derives the program from tier, activity, and level overrides', async () => {
+    const { manager } = await openManager(suffixQueue('a1'))
+    const created = await manager.createProfile({
+      name: 'Athlete',
+      volumeTier: 'complete',
+      exerciseLevels: { pullup: 'scapular-pull' },
+    })
+    expect(created.volumeTier).toBe('complete')
+    expect(created.exerciseLevels).toEqual({ pullup: 'scapular-pull' })
+    const program = await manager.activeSeedProgram()
+    expect(program?.id).toBe('complete-program')
+    expect(program?.volumeTier).toBe('complete')
+    const pullup = program?.days
+      .flatMap((day) => day.exercises)
+      .find((exercise) => exercise.id === 'pullup')
+    expect(pullup?.ladder.currentLevelId).toBe('scapular-pull')
+  })
+
+  it('selects a tier and a current level, validating levels against the ladder', async () => {
+    const { manager } = await openManager(suffixQueue('a1'))
+    const created = await manager.createProfile({ name: 'Athlete' })
+
+    const tiered = await manager.setVolumeTier(created.id, 'complete')
+    expect(tiered.volumeTier).toBe('complete')
+    expect((await manager.activeSeedProgram())?.id).toBe('complete-program')
+
+    const leveled = await manager.setExerciseLevel(
+      created.id,
+      'pullup',
+      'chair-assisted-pullup',
+    )
+    expect(leveled.exerciseLevels).toEqual({
+      pullup: 'chair-assisted-pullup',
+    })
+    expect(leveled.volumeTier).toBe('complete')
+
+    await expect(
+      manager.setExerciseLevel(created.id, 'pullup', 'no-such-level'),
+    ).rejects.toThrow(RangeError)
+    await expect(
+      manager.setExerciseLevel(created.id, 'no-such-exercise', 'pullup'),
+    ).rejects.toThrow(RangeError)
+    await expect(manager.setVolumeTier('ghost', 'complete')).rejects.toBeInstanceOf(
+      ProfileNotFoundError,
+    )
+    await expect(
+      manager.setVolumeTier(created.id, 'minimum' as never),
+    ).rejects.toThrow(RangeError)
+
+    // Failed updates left the stored settings untouched.
+    const after = await manager.getActiveProfile()
+    expect(after?.volumeTier).toBe('complete')
+    expect(after?.exerciseLevels).toEqual({
+      pullup: 'chair-assisted-pullup',
+    })
+  })
+
   it('exports every profile\u2019s settings, sheets, and history', async () => {
     const { manager, repo } = await openManager(
       suffixQueue('low1', 'norm1', 'high1'),
@@ -309,6 +368,8 @@ describe('export and import with profiles', () => {
       name: 'Known',
       // The backup claims 'high'; the local setting must win.
       externalLowerBodyActivity: 'high',
+      volumeTier: 'middle',
+      exerciseLevels: {},
       createdAt: 1000,
       updatedAt: 2000,
     }
@@ -393,6 +454,6 @@ describe('export and import with profiles', () => {
     expect(report.profilesAdded).toBe(1)
     const selected = await manager.selectProfile('imported-1')
     expect(selected.externalLowerBodyActivity).toBe('high')
-    expect((await manager.activeSeedProgram())?.id).toBe('seed-program-high')
+    expect((await manager.activeSeedProgram())?.id).toBe('middle-program-high')
   })
 })

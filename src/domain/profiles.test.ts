@@ -1,12 +1,29 @@
 import { describe, expect, it } from 'vitest'
 import {
   createProfileDraft,
+  DEFAULT_VOLUME_TIER,
   DEFAULT_EXTERNAL_LOWER_BODY_ACTIVITY,
   isExternalLowerBodyActivity,
   profileIdFromName,
+  resolveVolumeTier,
   resolveExternalLowerBodyActivity,
   slugifyProfileName,
 } from './profiles'
+
+describe('volume tier', () => {
+  it('defaults an unset tier to Middle', () => {
+    expect(DEFAULT_VOLUME_TIER).toBe('middle')
+    expect(resolveVolumeTier()).toBe('middle')
+    expect(resolveVolumeTier(undefined)).toBe('middle')
+    expect(resolveVolumeTier('complete')).toBe('complete')
+  })
+
+  it('rejects unknown tiers instead of coercing them', () => {
+    for (const bad of ['minimum', 'Middle', '', 1, null]) {
+      expect(() => resolveVolumeTier(bad)).toThrow(RangeError)
+    }
+  })
+})
 
 describe('external lower-body activity', () => {
   it('defaults an unset setting to normal', () => {
@@ -51,6 +68,8 @@ describe('createProfileDraft', () => {
       id: 'athlete-one-x1',
       name: 'Athlete One',
       externalLowerBodyActivity: 'normal',
+      volumeTier: 'middle',
+      exerciseLevels: {},
     })
   })
 
@@ -62,6 +81,19 @@ describe('createProfileDraft', () => {
     expect(draft.externalLowerBodyActivity).toBe('high')
   })
 
+  it('keeps an explicit tier and level overrides', () => {
+    const draft = createProfileDraft(
+      {
+        name: 'Athlete',
+        volumeTier: 'complete',
+        exerciseLevels: { pullup: 'scapular-pull' },
+      },
+      (name) => profileIdFromName(name, 'y2'),
+    )
+    expect(draft.volumeTier).toBe('complete')
+    expect(draft.exerciseLevels).toEqual({ pullup: 'scapular-pull' })
+  })
+
   it('rejects a blank name and an invalid activity', () => {
     const nextId = (name: string) => profileIdFromName(name, 'z3')
     expect(() => createProfileDraft({ name: '   ' }, nextId)).toThrow(
@@ -70,6 +102,18 @@ describe('createProfileDraft', () => {
     expect(() =>
       createProfileDraft(
         { name: 'Athlete', externalLowerBodyActivity: 'extreme' as never },
+        nextId,
+      ),
+    ).toThrow(RangeError)
+    expect(() =>
+      createProfileDraft(
+        { name: 'Athlete', volumeTier: 'minimum' as never },
+        nextId,
+      ),
+    ).toThrow(RangeError)
+    expect(() =>
+      createProfileDraft(
+        { name: 'Athlete', exerciseLevels: { pullup: ' ' } },
         nextId,
       ),
     ).toThrow(RangeError)

@@ -5,8 +5,15 @@ import {
   type CreateProfileInput,
   type ExternalLowerBodyActivity,
 } from '../domain/profiles'
-import type { WorkoutProgram } from '../domain/plans'
-import { seedProgramForProfile } from '../domain/seedProgram'
+import {
+  resolveVolumeTier,
+  type VolumeTier,
+  type WorkoutProgram,
+} from '../domain/plans'
+import {
+  exercisePoolById,
+  seedProgramForProfile,
+} from '../domain/seedProgram'
 import type { ProfileRecord } from './records'
 import type { StorageRepository } from './repository'
 
@@ -173,6 +180,67 @@ export class ProfileManager {
       id: existing.id,
       name: existing.name,
       externalLowerBodyActivity: resolved,
+      volumeTier: existing.volumeTier,
+      exerciseLevels: existing.exerciseLevels,
+    })
+  }
+
+  /**
+   * Change a profile's volume tier, preserving its name, activity,
+   * and level overrides. The next `activeSeedProgram()` read returns
+   * the matching tier program.
+   */
+  async setVolumeTier(
+    profileId: string,
+    tier: VolumeTier,
+  ): Promise<ProfileRecord> {
+    const existing = await this.repo.getProfile(profileId.trim())
+    if (existing === null) {
+      throw new ProfileNotFoundError(profileId)
+    }
+    const resolved = resolveVolumeTier(tier)
+    return this.repo.saveProfile({
+      id: existing.id,
+      name: existing.name,
+      externalLowerBodyActivity: existing.externalLowerBodyActivity,
+      volumeTier: resolved,
+      exerciseLevels: existing.exerciseLevels,
+    })
+  }
+
+  /**
+   * Set a profile's current level for one exercise. The level must
+   * belong to that exercise's ladder (hypertrophy pool or optional
+   * skill); unknown exercises or levels throw a `RangeError` and
+   * nothing is written. Other settings are preserved.
+   */
+  async setExerciseLevel(
+    profileId: string,
+    exerciseId: string,
+    levelId: string,
+  ): Promise<ProfileRecord> {
+    const existing = await this.repo.getProfile(profileId.trim())
+    if (existing === null) {
+      throw new ProfileNotFoundError(profileId)
+    }
+    const exercise = exercisePoolById().get(exerciseId.trim())
+    if (exercise === undefined) {
+      throw new RangeError(`Unknown exercise: ${exerciseId}`)
+    }
+    if (!exercise.ladder.levels.some((level) => level.id === levelId.trim())) {
+      throw new RangeError(
+        `Unknown level "${levelId}" for exercise "${exerciseId}"`,
+      )
+    }
+    return this.repo.saveProfile({
+      id: existing.id,
+      name: existing.name,
+      externalLowerBodyActivity: existing.externalLowerBodyActivity,
+      volumeTier: existing.volumeTier,
+      exerciseLevels: {
+        ...existing.exerciseLevels,
+        [exerciseId.trim()]: levelId.trim(),
+      },
     })
   }
 }
