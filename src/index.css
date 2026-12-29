@@ -1,13 +1,26 @@
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
+  color-scheme: light dark;
+  --text: #d7dce2;
+  --text-h: #f7f9f2;
+  --text-muted: #aab4c0;
+  --bg: #0c1117;
+  --surface: #151d26;
+  --surface-raised: #1d2833;
+  --border: #33414e;
+  --accent: #c8f56a;
+  --accent-ink: #17200a;
+  --accent-soft: #26351d;
+  --danger: #ffb4a8;
+  --radius: 1rem;
+  --radius-sm: 0.65rem;
+  --space-1: 0.5rem;
+  --space-2: 1rem;
+  --space-3: 1.5rem;
+  --space-4: 2rem;
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
   /* Visible focus ring (task 6.2): 3px, offset from the control, and
      at least 3:1 against the page background in both schemes. */
   --focus: #005fcc;
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-
   font: 18px/145% var(--sans);
   color: var(--text);
   background: var(--bg);
@@ -19,11 +32,35 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
+    --text: #d7dce2;
+    --text-h: #f7f9f2;
+    --text-muted: #aab4c0;
+    --bg: #0c1117;
+    --surface: #151d26;
+    --surface-raised: #1d2833;
+    --border: #33414e;
+    --accent: #c8f56a;
+    --accent-ink: #17200a;
+    --accent-soft: #26351d;
     --focus: #8ab4ff;
+  }
+}
+
+/* The light alternative keeps the same Gym mode hierarchy with a
+   high-contrast paper surface and a darker lime accent. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --text: #303b46;
+    --text-h: #10161c;
+    --text-muted: #52606d;
+    --bg: #f3f5f2;
+    --surface: #ffffff;
+    --surface-raised: #e9eee7;
+    --border: #c8d0c5;
+    --accent: #4d6b00;
+    --accent-ink: #ffffff;
+    --accent-soft: #e2edcf;
+    --danger: #8a2d20;
   }
 }
 
@@ -68,17 +105,55 @@ main {
   width: 100%;
   max-width: 72rem;
   margin: 0 auto;
-  padding: 1rem;
+  padding: 1rem 1rem calc(5.5rem + env(safe-area-inset-bottom));
   overflow-wrap: break-word;
 }
 
-/* Wrapping navigation: the three view buttons fit a 320px phone
-   without forcing the page wider. */
-main > nav {
+.app-header {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.app-header-inner {
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.app-header h1 {
+  margin-bottom: 1rem;
+  letter-spacing: -0.02em;
+}
+
+/* Phones get a persistent thumb-reachable tab bar. The desktop
+   treatment below moves the same nav into the header. */
+.app-nav {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 1rem 0;
+  position: fixed;
+  z-index: 10;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 0.65rem 1rem calc(0.65rem + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.app-nav button {
+  flex: 1 1 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+}
+
+.app-nav button[aria-current='page'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-h);
 }
 
 h1,
@@ -113,6 +188,225 @@ select {
 button {
   padding: 0.5rem 1rem;
   overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text-h);
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.primary-button,
+.bout-actions button[id^='start-bout-'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.details-toggle {
+  background: transparent;
+}
+
+h2,
+h3,
+h4,
+h5 {
+  color: var(--text-h);
+}
+
+h2 {
+  margin: 0 0 var(--space-2);
+  font-size: clamp(1.5rem, 4vw, 2rem);
+  letter-spacing: -0.02em;
+}
+
+h3 {
+  margin: 0 0 var(--space-1);
+}
+
+.eyebrow {
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.daily-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.daily-summary div {
+  min-width: 0;
+}
+
+.daily-summary dt {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.daily-summary dd {
+  margin: 0;
+  color: var(--text-h);
+  font-weight: 700;
+}
+
+.workout-view > p,
+.plan-view > p,
+.history-view > p {
+  color: var(--text-muted);
+}
+
+.bout {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 12%);
+}
+
+.bout-summary {
+  display: grid;
+  gap: 0.25rem;
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+.bout-target {
+  color: var(--text-h);
+  font-weight: 700;
+}
+
+.bout-meta {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.bout-actions {
+  align-items: center;
+}
+
+.bout-details {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.bout-details section {
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+.bout-details h4,
+.working-set h4 {
+  margin-top: 0;
+}
+
+.skill-work {
+  margin-top: var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.skill-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-sections,
+.history-sections {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.plan-section,
+.history-section {
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.plan-section h3,
+.history-section h3 {
+  margin-bottom: var(--space-2);
+}
+
+.plan-overview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--text-muted);
+}
+
+.tier-selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.tier-selector button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.level-picker,
+.history-records,
+.weekly-volume-list,
+.adherence-list {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.level-picker {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.level-picker li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.history-bout {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.history-bout button {
+  justify-self: start;
+  border-color: var(--danger);
+  background: transparent;
+  color: var(--danger);
+}
+
+.progression-chart {
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
 }
 
 /* Keyboard focus must always be visible (task 6.2), on every
@@ -374,6 +668,30 @@ p {
 @media (min-width: 40rem) {
   main {
     padding: 2rem 1.5rem;
+  }
+
+  .app-header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 1rem 1.5rem;
+  }
+
+  .app-header h1 {
+    margin: 0;
+  }
+
+  .app-nav {
+    position: static;
+    flex: 0 1 auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .app-nav button {
+    flex: 0 0 auto;
   }
 
   .plan-view .evidence-cards {

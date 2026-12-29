@@ -216,10 +216,12 @@ export default function PlanView({
   const adherence = adherenceSummary(program, microdoseBouts, referenceAt)
   const trend = repTrendSummary(progressionBouts, referenceAt)
   // Distinct exercises, first-appearance order, for the level picker.
-  const distinctExercises = program.days.flatMap((day) => day.exercises).filter(
-    (exercise, index, all) =>
-      all.findIndex((candidate) => candidate.id === exercise.id) === index,
-  )
+  const distinctExercises = program.days
+    .flatMap((day) => day.exercises)
+    .filter(
+      (exercise, index, all) =>
+        all.findIndex((candidate) => candidate.id === exercise.id) === index,
+    )
 
   return (
     <section aria-labelledby="plan-heading" className="plan-view">
@@ -230,229 +232,261 @@ export default function PlanView({
         {program.name} — why it works, what a week contains, and how it went.
       </p>
       <p>
-        Six training days plus one rest day ·{' '}
-        {programWeeklyBouts(program)} bouts · {programWeeklyWorkingSets(program)}{' '}
-        working sets per week (two per bout).
+        Six training days plus one rest day · {programWeeklyBouts(program)}{' '}
+        bouts · {programWeeklyWorkingSets(program)} working sets per week (two
+        per bout).
       </p>
+      <div className="plan-overview" aria-label="Program overview">
+        <span>{program.name}</span>
+        <span>{programWeeklyBouts(program)} bouts / week</span>
+        <span>{programWeeklyWorkingSets(program)} working sets / week</span>
+      </div>
 
-      <section aria-labelledby="tier-heading">
-        <h3 id="tier-heading">Volume tier</h3>
-        <div className="tier-selector">
-          {(['middle', 'complete'] as const).map((tier) => (
-            <button
-              key={tier}
-              type="button"
-              aria-pressed={program.volumeTier === tier}
-              onClick={() => onTierChange?.(tier)}
-            >
-              {tier === 'middle' ? 'Middle' : 'Complete'}
-            </button>
-          ))}
-        </div>
-        <p>
-          Active tier: {program.volumeTier === 'complete' ? 'Complete' : 'Middle'}
-          . Middle is 48 working sets per week; Complete is 72.
-        </p>
-        <div className="rest-day">
-          <button type="button" disabled aria-disabled="true">
-            Rest day
-          </button>{' '}
-          <span>
-            Rest day — no bouts planned. The rest day cannot start a bout.
-          </span>
-        </div>
-      </section>
+      <div className="plan-sections">
+        <section
+          aria-labelledby="tier-heading"
+          className="plan-section plan-tier"
+        >
+          <h3 id="tier-heading">Volume tier</h3>
+          <div className="tier-selector">
+            {(['middle', 'complete'] as const).map((tier) => (
+              <button
+                key={tier}
+                type="button"
+                aria-pressed={program.volumeTier === tier}
+                onClick={() => onTierChange?.(tier)}
+              >
+                {tier === 'middle' ? 'Middle' : 'Complete'}
+              </button>
+            ))}
+          </div>
+          <p>
+            Active tier:{' '}
+            {program.volumeTier === 'complete' ? 'Complete' : 'Middle'}. Middle
+            is 48 working sets per week; Complete is 72.
+          </p>
+          <div className="rest-day">
+            <button type="button" disabled aria-disabled="true">
+              Rest day
+            </button>{' '}
+            <span>
+              Rest day — no bouts planned. The rest day cannot start a bout.
+            </span>
+          </div>
+        </section>
 
-      <section aria-labelledby="level-picker-heading">
-        <h3 id="level-picker-heading">Current levels</h3>
-        <p>
-          Choose the current level for each exercise. Suggestions start from
-          these levels.
-        </p>
-        <ul className="level-picker">
-          {distinctExercises.map((exercise) => {
-            const selected =
-              levelOverrides[exercise.id] ?? exercise.ladder.currentLevelId
-            return (
-              <li key={exercise.id}>
-                <label htmlFor={`level-${exercise.id}`}>
-                  Current level for {exercise.name}
-                </label>{' '}
-                <select
-                  id={`level-${exercise.id}`}
-                  value={selected}
-                  onChange={(event) => {
-                    setLevelOverrides((previous) => ({
-                      ...previous,
-                      [exercise.id]: event.target.value,
-                    }))
-                    onLevelChange?.(exercise.id, event.target.value)
-                  }}
-                >
-                  {exercise.ladder.levels.map((level) => (
-                    <option key={level.id} value={level.id}>
-                      {level.name}
-                    </option>
-                  ))}
-                </select>
-              </li>
-            )
-          })}
-        </ul>
-      </section>
+        <section
+          aria-labelledby="level-picker-heading"
+          className="plan-section plan-levels"
+        >
+          <h3 id="level-picker-heading">Current levels</h3>
+          <p>
+            Choose the current level for each exercise. Suggestions start from
+            these levels.
+          </p>
+          <ul className="level-picker">
+            {distinctExercises.map((exercise) => {
+              const selected =
+                levelOverrides[exercise.id] ?? exercise.ladder.currentLevelId
+              return (
+                <li key={exercise.id}>
+                  <label htmlFor={`level-${exercise.id}`}>
+                    Current level for {exercise.name}
+                  </label>{' '}
+                  <select
+                    id={`level-${exercise.id}`}
+                    value={selected}
+                    onChange={(event) => {
+                      setLevelOverrides((previous) => ({
+                        ...previous,
+                        [exercise.id]: event.target.value,
+                      }))
+                      onLevelChange?.(exercise.id, event.target.value)
+                    }}
+                  >
+                    {exercise.ladder.levels.map((level) => (
+                      <option key={level.id} value={level.id}>
+                        {level.name}
+                      </option>
+                    ))}
+                  </select>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
 
-      <section aria-labelledby="equipment-heading">
-        <h3 id="equipment-heading">Equipment</h3>
-        <ul>
-          {EQUIPMENT_SUMMARY.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="plan-skill-heading">
-        <h3 id="plan-skill-heading">Optional skill work</h3>
-        <p>
-          Optional skill exercises are separate from the 12-exercise
-          hypertrophy pool and do not count toward tier weekly volume,
-          adherence, or muscle-group targets.
-        </p>
-        <ul>
-          {OPTIONAL_SKILL_EXERCISES.map((exercise) => (
-            <li key={exercise.id}>{exercise.name} (skill)</li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="evidence-heading">
-        <h3 id="evidence-heading">Why this works</h3>
-        <div className="evidence-cards">
-          {EVIDENCE_CARDS.map((card) => (
-            <article
-              key={card.id}
-              className="evidence-card"
-              aria-label={card.title}
-            >
-              <h4>{card.title}</h4>
-              <p>{card.body}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section aria-labelledby="weekly-volume-heading">
-        <h3 id="weekly-volume-heading">Weekly volume targets</h3>
-        <p>
-          Planned working sets per muscle group for one week of the program.
-          Completed counts effective sets only (RIR 2 or harder) in the trailing
-          7 days; warm-up sets never count as volume.
-        </p>
-        {loadError !== null ? (
-          <p role="alert">{loadError}</p>
-        ) : bouts === null ? (
-          <p>Loading weekly volume…</p>
-        ) : (
-          <ul className="weekly-volume-list">
-            {targets.map((target) => (
-              <li key={target.muscleGroup} className="weekly-volume-row">
-                <span>{target.muscleGroup}</span>{' '}
-                <span>
-                  Planned: {target.plannedSets} sets · Completed:{' '}
-                  {target.completedSets} sets (
-                  {VOLUME_STATUS_TEXT[target.status]})
-                </span>
-              </li>
+        <section
+          aria-labelledby="equipment-heading"
+          className="plan-section plan-program-support"
+        >
+          <h3 id="equipment-heading">Equipment</h3>
+          <ul>
+            {EQUIPMENT_SUMMARY.map((item) => (
+              <li key={item}>{item}</li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
 
-      <section aria-labelledby="adherence-heading">
-        <h3 id="adherence-heading">Planned vs. completed adherence</h3>
-        <p>
-          Planned bouts are day occurrences in the program. Completed bouts are
-          finished bouts in the trailing 7 days, regardless of RIR.
-        </p>
-        {loadError !== null ? (
-          <p role="alert">{loadError}</p>
-        ) : bouts === null ? (
-          <p>Loading adherence…</p>
-        ) : (
-          <>
-            <p>
-              Overall: {adherence.completedBouts} of {adherence.plannedBouts}{' '}
-              planned bouts completed ({adherence.adherencePercent}% of
-              planned).
-            </p>
-            <p>
-              {trend.trend === 'no-history'
-                ? 'No completed bouts yet, so there is no rep trend to report.'
-                : trend.trend === 'falling'
-                  ? `Reps are falling across the day: ${trend.degradedBouts} of ${trend.totalBouts} bouts this week fell below 80% of an earlier bout of the same exercise that day.`
-                  : `Reps are holding across the day: none of ${trend.totalBouts} bouts this week fell below 80% of an earlier bout of the same exercise that day.`}
-            </p>
-            <ul className="adherence-list">
-              {adherence.exercises.map((exercise) => (
-                <li key={exercise.exerciseId}>
-                  <span>{exercise.name}</span>{' '}
+        <section
+          aria-labelledby="plan-skill-heading"
+          className="plan-section plan-program-support"
+        >
+          <h3 id="plan-skill-heading">Optional skill work</h3>
+          <p>
+            Optional skill exercises are separate from the 12-exercise
+            hypertrophy pool and do not count toward tier weekly volume,
+            adherence, or muscle-group targets.
+          </p>
+          <ul>
+            {OPTIONAL_SKILL_EXERCISES.map((exercise) => (
+              <li key={exercise.id}>{exercise.name} (skill)</li>
+            ))}
+          </ul>
+        </section>
+
+        <section
+          aria-labelledby="evidence-heading"
+          className="plan-section plan-rationale"
+        >
+          <h3 id="evidence-heading">Why this works</h3>
+          <div className="evidence-cards">
+            {EVIDENCE_CARDS.map((card) => (
+              <article
+                key={card.id}
+                className="evidence-card"
+                aria-label={card.title}
+              >
+                <h4>{card.title}</h4>
+                <p>{card.body}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section
+          aria-labelledby="weekly-volume-heading"
+          className="plan-section plan-volume"
+        >
+          <h3 id="weekly-volume-heading">Weekly volume targets</h3>
+          <p>
+            Planned working sets per muscle group for one week of the program.
+            Completed counts effective sets only (RIR 2 or harder) in the
+            trailing 7 days; warm-up sets never count as volume.
+          </p>
+          {loadError !== null ? (
+            <p role="alert">{loadError}</p>
+          ) : bouts === null ? (
+            <p>Loading weekly volume…</p>
+          ) : (
+            <ul className="weekly-volume-list">
+              {targets.map((target) => (
+                <li key={target.muscleGroup} className="weekly-volume-row">
+                  <span>{target.muscleGroup}</span>{' '}
                   <span>
-                    Planned: {exercise.plannedBouts} bouts · Completed:{' '}
-                    {exercise.completedBouts} bouts (
-                    {DOSE_STATUS_TEXT[exercise.status]}, dose {exercise.min}–
-                    {exercise.max} per week,{' '}
-                    {exercise.onePerDay
-                      ? 'one per day'
-                      : `${exercise.distinctDays} distinct days`}
-                    )
+                    Planned: {target.plannedSets} sets · Completed:{' '}
+                    {target.completedSets} sets (
+                    {VOLUME_STATUS_TEXT[target.status]})
                   </span>
                 </li>
               ))}
             </ul>
-          </>
-        )}
-      </section>
+          )}
+        </section>
 
-      <section aria-labelledby="program-days-heading">
-        <h3 id="program-days-heading">Program days</h3>
-        <DaySelector
-          days={program.days}
-          selectedDayId={selectedDay?.id}
-          onSelect={(nextDayId) => {
-            setSelectedDayId(nextDayId)
-            onDayChange?.(nextDayId)
-          }}
-        />
-        {selectedDay !== undefined && <p>Selected day: {selectedDay.name}</p>}
-        <ul className="program-days">
-          {program.days.map((day) => {
-            const assessment = assessDay(day)
-            return (
-              <li
-                key={day.id}
-                className={
-                  day.id === selectedDay?.id
-                    ? 'program-day selected-day'
-                    : 'program-day'
-                }
-              >
-                <h4>{day.name}</h4>
-                <p>
-                  {assessment.multiJointCount} multi-joint ·{' '}
-                  {assessment.isolationCount} isolation
-                </p>
-                <ul>
-                  {day.exercises.map((exercise) => (
-                    <li key={exercise.id}>
-                      {exercise.name} —{' '}
-                      {movementTypeLabel(exercise.movementType)}
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            )
-          })}
-        </ul>
-      </section>
+        <section
+          aria-labelledby="adherence-heading"
+          className="plan-section plan-trends"
+        >
+          <h3 id="adherence-heading">Planned vs. completed adherence</h3>
+          <p>
+            Planned bouts are day occurrences in the program. Completed bouts
+            are finished bouts in the trailing 7 days, regardless of RIR.
+          </p>
+          {loadError !== null ? (
+            <p role="alert">{loadError}</p>
+          ) : bouts === null ? (
+            <p>Loading adherence…</p>
+          ) : (
+            <>
+              <p>
+                Overall: {adherence.completedBouts} of {adherence.plannedBouts}{' '}
+                planned bouts completed ({adherence.adherencePercent}% of
+                planned).
+              </p>
+              <p>
+                {trend.trend === 'no-history'
+                  ? 'No completed bouts yet, so there is no rep trend to report.'
+                  : trend.trend === 'falling'
+                    ? `Reps are falling across the day: ${trend.degradedBouts} of ${trend.totalBouts} bouts this week fell below 80% of an earlier bout of the same exercise that day.`
+                    : `Reps are holding across the day: none of ${trend.totalBouts} bouts this week fell below 80% of an earlier bout of the same exercise that day.`}
+              </p>
+              <ul className="adherence-list">
+                {adherence.exercises.map((exercise) => (
+                  <li key={exercise.exerciseId}>
+                    <span>{exercise.name}</span>{' '}
+                    <span>
+                      Planned: {exercise.plannedBouts} bouts · Completed:{' '}
+                      {exercise.completedBouts} bouts (
+                      {DOSE_STATUS_TEXT[exercise.status]}, dose {exercise.min}–
+                      {exercise.max} per week,{' '}
+                      {exercise.onePerDay
+                        ? 'one per day'
+                        : `${exercise.distinctDays} distinct days`}
+                      )
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+
+        <section
+          aria-labelledby="program-days-heading"
+          className="plan-section plan-program"
+        >
+          <h3 id="program-days-heading">Program days</h3>
+          <DaySelector
+            days={program.days}
+            selectedDayId={selectedDay?.id}
+            onSelect={(nextDayId) => {
+              setSelectedDayId(nextDayId)
+              onDayChange?.(nextDayId)
+            }}
+          />
+          {selectedDay !== undefined && <p>Selected day: {selectedDay.name}</p>}
+          <ul className="program-days">
+            {program.days.map((day) => {
+              const assessment = assessDay(day)
+              return (
+                <li
+                  key={day.id}
+                  className={
+                    day.id === selectedDay?.id
+                      ? 'program-day selected-day'
+                      : 'program-day'
+                  }
+                >
+                  <h4>{day.name}</h4>
+                  <p>
+                    {assessment.multiJointCount} multi-joint ·{' '}
+                    {assessment.isolationCount} isolation
+                  </p>
+                  <ul>
+                    {day.exercises.map((exercise) => (
+                      <li key={exercise.id}>
+                        {exercise.name} —{' '}
+                        {movementTypeLabel(exercise.movementType)}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      </div>
     </section>
   )
 }
