@@ -603,9 +603,10 @@ export default function WorkoutView({
 
   async function handleConfirmGuard(): Promise<void> {
     if (pendingGuard === null) return
-    const exercise = day?.exercises.find(
-      (candidate) => candidate.id === pendingGuard.exerciseId,
-    ) ??
+    const exercise =
+      day?.exercises.find(
+        (candidate) => candidate.id === pendingGuard.exerciseId,
+      ) ??
       skillExercises.find(
         (candidate) => candidate.id === pendingGuard.exerciseId,
       )
@@ -731,7 +732,10 @@ export default function WorkoutView({
     setIndex: number,
     next: Draft,
   ): Promise<void> {
-    const current = drafts[exercise.id] ?? [emptyDraft(selectedLevelFor(exercise, selectedLevelIds)), emptyDraft(selectedLevelFor(exercise, selectedLevelIds))]
+    const current = drafts[exercise.id] ?? [
+      emptyDraft(selectedLevelFor(exercise, selectedLevelIds)),
+      emptyDraft(selectedLevelFor(exercise, selectedLevelIds)),
+    ]
     const updated = [...current]
     updated[setIndex] = next
     setDrafts((previous) => ({ ...previous, [exercise.id]: updated }))
@@ -781,6 +785,24 @@ export default function WorkoutView({
         {program.volumeTier === 'complete' ? 'Complete' : 'Middle'} — six
         training days plus one rest day. Start a bout when you are ready.
       </p>
+      <dl className="daily-summary" aria-label="Daily workout summary">
+        <div>
+          <dt>Day</dt>
+          <dd>{day.name}</dd>
+        </div>
+        <div>
+          <dt>Tier</dt>
+          <dd>{program.volumeTier === 'complete' ? 'Complete' : 'Middle'}</dd>
+        </div>
+        <div>
+          <dt>Bouts</dt>
+          <dd>{day.exercises.length}</dd>
+        </div>
+        <div>
+          <dt>Working sets / bout</dt>
+          <dd>2</dd>
+        </div>
+      </dl>
       <DaySelector
         days={program.days}
         selectedDayId={day.id}
@@ -808,8 +830,10 @@ export default function WorkoutView({
           const started = startedId === exercise.id
           // Fallback draft for a not-yet-started exercise; starting a
           // bout always replaces it (see handleStart).
-          const draftList: Draft[] =
-            drafts[exercise.id] ?? [emptyDraft(level), emptyDraft(level)]
+          const draftList: Draft[] = drafts[exercise.id] ?? [
+            emptyDraft(level),
+            emptyDraft(level),
+          ]
           const entries = entriesByExercise[exercise.id] ?? []
           const warmUps = resolveWarmUpSets(exercise)
           const suggestion = suggestions[exercise.id]
@@ -818,9 +842,19 @@ export default function WorkoutView({
             <li key={exercise.id} className="bout">
               <h3>{exercise.name}</h3>
               <p>{movementTypeLabel(exercise)}</p>
+              <div className="bout-summary">
+                <p className="bout-target">
+                  Target: {formatTarget(level.target)} · RIR {level.rirTarget}
+                </p>
+                <p className="bout-meta">
+                  {exercise.muscleTargets.join(', ')} ·{' '}
+                  {movementTypeLabel(exercise)}
+                </p>
+              </div>
               <div className="bout-actions">
                 <button
                   type="button"
+                  className="details-toggle"
                   aria-expanded={expanded}
                   aria-controls={detailsId}
                   onClick={() => setExpandedId(expanded ? null : exercise.id)}
@@ -944,8 +978,8 @@ export default function WorkoutView({
                       <h4>Working sets</h4>
                       <p>
                         Two working sets. Target: {formatTarget(level.target)}{' '}
-                        at RIR {level.rirTarget}. Finishing with only one
-                        set saves a partial bout.
+                        at RIR {level.rirTarget}. Finishing with only one set
+                        saves a partial bout.
                       </p>
                       {suggestion !== undefined && (
                         <p>
@@ -969,7 +1003,9 @@ export default function WorkoutView({
                           <div key={setIndex} className="working-set-entry">
                             <h5>Working set {setIndex + 1}</h5>
                             <div>
-                              <label htmlFor={`primary${suffix}-${exercise.id}`}>
+                              <label
+                                htmlFor={`primary${suffix}-${exercise.id}`}
+                              >
                                 {primaryLabel}
                               </label>{' '}
                               <input
@@ -978,7 +1014,10 @@ export default function WorkoutView({
                                 inputMode="numeric"
                                 min={1}
                                 step={1}
-                                placeholder={primaryPlaceholder(suggestion, level)}
+                                placeholder={primaryPlaceholder(
+                                  suggestion,
+                                  level,
+                                )}
                                 value={setDraft.primary}
                                 onChange={(event) =>
                                   void handleDraftChange(exercise, setIndex, {
@@ -1011,7 +1050,9 @@ export default function WorkoutView({
                             {level.allowsAddedLoad &&
                               level.addedLoadUnit !== undefined && (
                                 <div>
-                                  <label htmlFor={`added-load${suffix}-${exercise.id}`}>
+                                  <label
+                                    htmlFor={`added-load${suffix}-${exercise.id}`}
+                                  >
                                     {setIndex === 0
                                       ? `Added load (${level.addedLoadUnit})`
                                       : `Added load (set 2, ${level.addedLoadUnit})`}
@@ -1034,10 +1075,14 @@ export default function WorkoutView({
                                       : {})}
                                     value={setDraft.load}
                                     onChange={(event) =>
-                                      void handleDraftChange(exercise, setIndex, {
-                                        ...setDraft,
-                                        load: event.target.value,
-                                      })
+                                      void handleDraftChange(
+                                        exercise,
+                                        setIndex,
+                                        {
+                                          ...setDraft,
+                                          load: event.target.value,
+                                        },
+                                      )
                                     }
                                   />{' '}
                                   <span>
@@ -1129,25 +1174,164 @@ export default function WorkoutView({
             {skillExercises.map((exercise) => {
               const level = selectedLevelFor(exercise, selectedLevelIds)
               const started = startedId === exercise.id
-              const draftList: Draft[] =
-                drafts[exercise.id] ?? [emptyDraft(level), emptyDraft(level)]
+              const expanded = expandedId === exercise.id
+              const planLevel = currentLevel(exercise)
+              const regression = regressionLevelFor(exercise, level.id)
+              const progression = progressionLevelFor(exercise, level.id)
+              const warmUps = resolveWarmUpSets(exercise)
+              const detailsId = `details-${exercise.id}`
+              const draftList: Draft[] = drafts[exercise.id] ?? [
+                emptyDraft(level),
+                emptyDraft(level),
+              ]
               const entries = entriesByExercise[exercise.id] ?? []
               return (
                 <li key={exercise.id} className="bout skill-bout">
                   <h3>{exercise.name}</h3>
-                  <p>
-                    Skill · Level: {level.name} · Target:{' '}
-                    {formatTarget(level.target)} at RIR {level.rirTarget}
-                  </p>
-                  <button
-                    type="button"
-                    id={`start-bout-${exercise.id}`}
-                    onClick={() => void handleStart(exercise)}
-                  >
-                    {started
-                      ? `Resume bout: ${exercise.name}`
-                      : `Start bout: ${exercise.name}`}
-                  </button>
+                  <div className="bout-summary">
+                    <p className="bout-target">
+                      Skill · Target: {formatTarget(level.target)} · RIR{' '}
+                      {level.rirTarget}
+                    </p>
+                    <p className="bout-meta">Level: {level.name}</p>
+                  </div>
+                  <div className="bout-actions">
+                    <button
+                      type="button"
+                      className="details-toggle"
+                      aria-expanded={expanded}
+                      aria-controls={detailsId}
+                      onClick={() =>
+                        setExpandedId(expanded ? null : exercise.id)
+                      }
+                    >
+                      {expanded
+                        ? `Collapse ${exercise.name}`
+                        : `Expand ${exercise.name}`}
+                    </button>
+                    <button
+                      type="button"
+                      id={`start-bout-${exercise.id}`}
+                      onClick={() => void handleStart(exercise)}
+                    >
+                      {started
+                        ? `Resume bout: ${exercise.name}`
+                        : `Start bout: ${exercise.name}`}
+                    </button>
+                  </div>
+                  {expanded && (
+                    <div id={detailsId} className="bout-details">
+                      <p>Cue: {level.cue}</p>
+                      <section aria-label={`Warm-ups for ${exercise.name}`}>
+                        <h4>Warm-ups</h4>
+                        <p>
+                          Warm-up pattern: {exercise.warmUp.pattern} (
+                          {exercise.warmUp.policy})
+                        </p>
+                        {warmUps.length === 0 ? (
+                          <p>Already warm — no warm-up sets.</p>
+                        ) : (
+                          <ul>
+                            {warmUps.map((warmUp, index) => (
+                              <li key={`${exercise.id}-warmup-${index}`}>
+                                {warmUp.amount}{' '}
+                                {warmUp.kind === 'reps' ? 'reps' : 'seconds'} ·{' '}
+                                {warmUp.intensity}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </section>
+                      <section
+                        aria-label={`Level selection for ${exercise.name}`}
+                        className="level-selection"
+                      >
+                        <h4>Level for next bout</h4>
+                        <p>Selected: {level.name}</p>
+                        <div className="bout-actions">
+                          {regression !== null && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleSelectLevel(exercise, regression)
+                              }
+                            >
+                              Regression: {regression.name}
+                            </button>
+                          )}
+                          {progression !== null && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleSelectLevel(exercise, progression)
+                              }
+                            >
+                              Progression: {progression.name}
+                            </button>
+                          )}
+                          {planLevel.id !== level.id && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleSelectLevel(exercise, planLevel)
+                              }
+                            >
+                              Use current level: {planLevel.name}
+                            </button>
+                          )}
+                        </div>
+                      </section>
+                      {pendingGuard?.exerciseId === exercise.id && (
+                        <section
+                          aria-label={`Warning before starting ${exercise.name}`}
+                          className="guard-warning"
+                          role="alert"
+                        >
+                          <h4>Warning: guard override needed</h4>
+                          <p>
+                            Starting {exercise.name} now would override a
+                            microdosing guard. Confirming records the override
+                            on the finished bout.
+                          </p>
+                          <ul>
+                            {pendingGuard.intervalChecks.map((check) => (
+                              <li key={`interval-${check.muscleGroup}`}>
+                                {check.muscleGroup}: only{' '}
+                                {formatInterval(check.intervalMs ?? 0)} since
+                                the last bout — less than the{' '}
+                                {check.minIntervalHours} hour
+                                {check.minIntervalHours === 1 ? '' : 's'}{' '}
+                                minimum interval.
+                                {check.nextAllowedAt !== null &&
+                                  ` Earliest next bout: ${new Date(
+                                    check.nextAllowedAt,
+                                  ).toLocaleTimeString()}.`}
+                              </li>
+                            ))}
+                            {pendingGuard.capChecks.map((check) => (
+                              <li key={`cap-${check.muscleGroup}`}>
+                                Daily cap reached for {check.muscleGroup}:{' '}
+                                {check.count} effective sets today (cap{' '}
+                                {check.cap}
+                                ). Starting another bout exceeds the daily cap.
+                              </li>
+                            ))}
+                          </ul>
+                          <div className="bout-actions">
+                            <button
+                              type="button"
+                              onClick={() => void handleConfirmGuard()}
+                            >
+                              Confirm override and start bout: {exercise.name}
+                            </button>
+                            <button type="button" onClick={handleCancelGuard}>
+                              Cancel start: {exercise.name}
+                            </button>
+                          </div>
+                        </section>
+                      )}
+                    </div>
+                  )}
                   {started && (
                     <section
                       aria-label={`Working sets for ${exercise.name}`}
@@ -1235,53 +1419,6 @@ export default function WorkoutView({
                       >
                         {`Finish bout: ${exercise.name}`}
                       </button>
-                    </section>
-                  )}
-                  {pendingGuard?.exerciseId === exercise.id && (
-                    <section
-                      aria-label={`Warning before starting ${exercise.name}`}
-                      className="guard-warning"
-                      role="alert"
-                    >
-                      <h4>Warning: guard override needed</h4>
-                      <p>
-                        Starting {exercise.name} now would override a
-                        microdosing guard. Confirming records the override on
-                        the finished bout.
-                      </p>
-                      <ul>
-                        {pendingGuard.intervalChecks.map((check) => (
-                          <li key={`interval-${check.muscleGroup}`}>
-                            {check.muscleGroup}: only{' '}
-                            {formatInterval(check.intervalMs ?? 0)} since the
-                            last bout — less than the {check.minIntervalHours}{' '}
-                            hour{check.minIntervalHours === 1 ? '' : 's'}{' '}
-                            minimum interval.
-                            {check.nextAllowedAt !== null &&
-                              ` Earliest next bout: ${new Date(
-                                check.nextAllowedAt,
-                              ).toLocaleTimeString()}.`}
-                          </li>
-                        ))}
-                        {pendingGuard.capChecks.map((check) => (
-                          <li key={`cap-${check.muscleGroup}`}>
-                            Daily cap reached for {check.muscleGroup}:{' '}
-                            {check.count} effective sets today (cap {check.cap}
-                            ). Starting another bout exceeds the daily cap.
-                          </li>
-                        ))}
-                      </ul>
-                      <div className="bout-actions">
-                        <button
-                          type="button"
-                          onClick={() => void handleConfirmGuard()}
-                        >
-                          Confirm override and start bout: {exercise.name}
-                        </button>
-                        <button type="button" onClick={handleCancelGuard}>
-                          Cancel start: {exercise.name}
-                        </button>
-                      </div>
                     </section>
                   )}
                 </li>

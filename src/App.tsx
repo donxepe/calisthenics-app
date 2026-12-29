@@ -138,31 +138,35 @@ export default function App({ repository, profileId }: AppProps) {
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
+      <header className="app-header">
+        <div className="app-header-inner">
+          <h1>Calisthenics</h1>
+          <nav className="app-nav" aria-label="Views">
+            <button
+              type="button"
+              aria-current={view === 'workout' ? 'page' : undefined}
+              onClick={() => setView('workout')}
+            >
+              Workout
+            </button>
+            <button
+              type="button"
+              aria-current={view === 'plan' ? 'page' : undefined}
+              onClick={() => setView('plan')}
+            >
+              Plan
+            </button>
+            <button
+              type="button"
+              aria-current={view === 'history' ? 'page' : undefined}
+              onClick={() => setView('history')}
+            >
+              History
+            </button>
+          </nav>
+        </div>
+      </header>
       <main id="main-content" tabIndex={-1}>
-        <h1>Calisthenics</h1>
-        <nav aria-label="Views">
-          <button
-            type="button"
-            aria-current={view === 'workout' ? 'page' : undefined}
-            onClick={() => setView('workout')}
-          >
-            Workout
-          </button>{' '}
-          <button
-            type="button"
-            aria-current={view === 'plan' ? 'page' : undefined}
-            onClick={() => setView('plan')}
-          >
-            Plan
-          </button>{' '}
-          <button
-            type="button"
-            aria-current={view === 'history' ? 'page' : undefined}
-            onClick={() => setView('history')}
-          >
-            History
-          </button>
-        </nav>
         {error !== null ? (
           <p role="alert">{error}</p>
         ) : activeProfile === null ? (

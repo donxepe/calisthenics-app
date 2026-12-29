@@ -212,163 +212,183 @@ export default function HistoryView({
         Finished bouts, newest first. Deleting a bout recomputes records and
         light flags from the remaining history.
       </p>
-
-      {loadError !== null ? (
-        <p role="alert">{loadError}</p>
-      ) : bouts === null ? (
-        <p>Loading history…</p>
-      ) : (
-        <>
-          <section aria-labelledby="history-weekly-volume-heading">
-            <h3 id="history-weekly-volume-heading">Weekly volume</h3>
-            <p>
-              Effective sets (RIR 2 or harder) in the last 7 days, against the
-              planned weekly target for the tier each bout was logged under.
-              Warm-up sets never count as volume; skill bouts and legacy
-              bouts are excluded from tier targets.
-            </p>
-            {weeklyVolumeByTierResult.length === 0 ? (
-              <p>No tier-tagged bouts in the last 7 days.</p>
-            ) : (
-              weeklyVolumeByTierResult.map((entry) => (
-                <div key={entry.tier}>
-                  <h4>
-                    {entry.tier === 'complete' ? 'Complete' : 'Middle'} (
-                    {entry.boutCount} bouts)
-                  </h4>
-                  <ul className="history-volume-list">
-                    {entry.rows.map((row) => (
-                      <li key={row.muscleGroup}>
-                        <span>
-                          {`${row.muscleGroup} ${row.completedSets} of ${row.plannedSets} sets (${VOLUME_STATUS_TEXT[row.status]})`}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))
-            )}
-            {legacyWeekBouts.length > 0 && (
+      <div className="history-sections">
+        {loadError !== null ? (
+          <p role="alert">{loadError}</p>
+        ) : bouts === null ? (
+          <p>Loading history…</p>
+        ) : (
+          <>
+            <section
+              aria-labelledby="history-weekly-volume-heading"
+              className="history-section history-weekly"
+            >
+              <h3 id="history-weekly-volume-heading">Weekly volume</h3>
               <p>
-                {legacyWeekBouts.length} legacy minimum-dose bout(s) this week
-                — shown below, not compared with Middle or Complete targets.
+                Effective sets (RIR 2 or harder) in the last 7 days, against the
+                planned weekly target for the tier each bout was logged under.
+                Warm-up sets never count as volume; skill bouts and legacy bouts
+                are excluded from tier targets.
               </p>
-            )}
-          </section>
+              {weeklyVolumeByTierResult.length === 0 ? (
+                <p>No tier-tagged bouts in the last 7 days.</p>
+              ) : (
+                weeklyVolumeByTierResult.map((entry) => (
+                  <div key={entry.tier}>
+                    <h4>
+                      {entry.tier === 'complete' ? 'Complete' : 'Middle'} (
+                      {entry.boutCount} bouts)
+                    </h4>
+                    <ul className="history-volume-list">
+                      {entry.rows.map((row) => (
+                        <li key={row.muscleGroup}>
+                          <span>
+                            {`${row.muscleGroup} ${row.completedSets} of ${row.plannedSets} sets (${VOLUME_STATUS_TEXT[row.status]})`}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))
+              )}
+              {legacyWeekBouts.length > 0 && (
+                <p>
+                  {legacyWeekBouts.length} legacy minimum-dose bout(s) this week
+                  — shown below, not compared with Middle or Complete targets.
+                </p>
+              )}
+            </section>
 
-          {ordered.length === 0 ? (
-            <p>No bouts recorded yet.</p>
-          ) : (
-            <>
-              {activeExercise !== undefined ? (
-                <section aria-labelledby="progression-heading">
-                  <h3 id="progression-heading">Progression chart</h3>
-                  <label htmlFor="progression-exercise">Exercise</label>{' '}
-                  <select
-                    id="progression-exercise"
-                    value={activeExercise.exerciseId}
-                    onChange={(event) =>
-                      setSelectedExerciseId(event.target.value)
-                    }
+            {ordered.length === 0 ? (
+              <p>No bouts recorded yet.</p>
+            ) : (
+              <>
+                {activeExercise !== undefined ? (
+                  <section
+                    aria-labelledby="progression-heading"
+                    className="history-section history-trends"
                   >
-                    {exerciseSummaries.map((summary) => (
-                      <option
-                        key={summary.exerciseId}
-                        value={summary.exerciseId}
-                      >
-                        {names.exercises.get(summary.exerciseId)?.name ??
-                          summary.exerciseId}{' '}
-                        — {summary.boutCount}{' '}
-                        {summary.boutCount === 1 ? 'bout' : 'bouts'}
-                      </option>
-                    ))}
-                  </select>
-                  <Suspense fallback={<p>Loading chart…</p>}>
-                    <ProgressionChart
-                      bouts={ordered}
-                      exerciseId={activeExercise.exerciseId}
-                      exerciseName={
-                        names.exercises.get(activeExercise.exerciseId)?.name ??
-                        activeExercise.exerciseId
+                    <h3 id="progression-heading">Progression chart</h3>
+                    <label htmlFor="progression-exercise">Exercise</label>{' '}
+                    <select
+                      id="progression-exercise"
+                      value={activeExercise.exerciseId}
+                      onChange={(event) =>
+                        setSelectedExerciseId(event.target.value)
                       }
-                    />
-                  </Suspense>
-                </section>
-              ) : null}
-
-              <section aria-labelledby="records-heading">
-                <h3 id="records-heading">Personal records</h3>
-                <ul className="history-records">
-                  {records.map((record) => {
-                    const exercise = names.exercises.get(record.exerciseId)
-                    const level = exercise
-                      ? levelById(exercise, record.levelId)
-                      : null
-                    return (
-                      <li key={`${record.exerciseId}:${record.levelId}`}>
-                        <span>
-                          {exercise?.name ?? record.exerciseId} —{' '}
-                          {level?.name ?? record.levelId}:{' '}
-                          {recordSummary(record)}
-                        </span>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </section>
-
-              <ul className="history-list">
-                {ordered.map((bout) => {
-                  const exercise = names.exercises.get(bout.exerciseId)
-                  const level = exercise
-                    ? levelById(exercise, bout.levelId)
-                    : null
-                  const exerciseName =
-                    exercise?.name ??
-                    LEGACY_EXERCISE_NAMES[bout.exerciseId] ??
-                    bout.exerciseId
-                  const dayName =
-                    (bout.dayId !== undefined
-                      ? names.days.get(bout.dayId)
-                      : undefined) ??
-                    bout.dayId ??
-                    'No day'
-                  return (
-                    <li key={bout.id} className="history-bout">
-                      <h3>{exerciseName}</h3>
-                      <p>
-                        <time
-                          dateTime={new Date(bout.completedAt).toISOString()}
+                    >
+                      {exerciseSummaries.map((summary) => (
+                        <option
+                          key={summary.exerciseId}
+                          value={summary.exerciseId}
                         >
-                          {formatCompletedAt(bout.completedAt)}
-                        </time>{' '}
-                        · {dayName} · {level?.name ?? bout.levelId} ·{' '}
-                        {boutTierLabel(bout)}
-                        {bout.partial ? ' · partial' : ''}
-                      </p>
-                      <p>{summarizeBoutSets(bout)}</p>
-                      {lightIds.has(bout.id) ? (
-                        <p className="light-flag">
-                          <span>Light (deload)</span> — below 70% of the best
-                          set in the previous 7 days.
-                        </p>
-                      ) : null}
-                      <button
-                        type="button"
-                        aria-label={`Delete ${exerciseName} bout`}
-                        onClick={() => void deleteBout(bout.id)}
-                      >
-                        Delete
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-              {deleteError !== null ? <p role="alert">{deleteError}</p> : null}
-            </>
-          )}
-        </>
-      )}
+                          {names.exercises.get(summary.exerciseId)?.name ??
+                            summary.exerciseId}{' '}
+                          — {summary.boutCount}{' '}
+                          {summary.boutCount === 1 ? 'bout' : 'bouts'}
+                        </option>
+                      ))}
+                    </select>
+                    <Suspense fallback={<p>Loading chart…</p>}>
+                      <ProgressionChart
+                        bouts={ordered}
+                        exerciseId={activeExercise.exerciseId}
+                        exerciseName={
+                          names.exercises.get(activeExercise.exerciseId)
+                            ?.name ?? activeExercise.exerciseId
+                        }
+                      />
+                    </Suspense>
+                  </section>
+                ) : null}
+
+                <section
+                  aria-labelledby="records-heading"
+                  className="history-section history-records-section"
+                >
+                  <h3 id="records-heading">Personal records</h3>
+                  <ul className="history-records">
+                    {records.map((record) => {
+                      const exercise = names.exercises.get(record.exerciseId)
+                      const level = exercise
+                        ? levelById(exercise, record.levelId)
+                        : null
+                      return (
+                        <li key={`${record.exerciseId}:${record.levelId}`}>
+                          <span>
+                            {exercise?.name ?? record.exerciseId} —{' '}
+                            {level?.name ?? record.levelId}:{' '}
+                            {recordSummary(record)}
+                          </span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+
+                <section
+                  aria-labelledby="bout-details-heading"
+                  className="history-section history-bouts"
+                >
+                  <h3 id="bout-details-heading">Bout details</h3>
+                  <ul className="history-list">
+                    {ordered.map((bout) => {
+                      const exercise = names.exercises.get(bout.exerciseId)
+                      const level = exercise
+                        ? levelById(exercise, bout.levelId)
+                        : null
+                      const exerciseName =
+                        exercise?.name ??
+                        LEGACY_EXERCISE_NAMES[bout.exerciseId] ??
+                        bout.exerciseId
+                      const dayName =
+                        (bout.dayId !== undefined
+                          ? names.days.get(bout.dayId)
+                          : undefined) ??
+                        bout.dayId ??
+                        'No day'
+                      return (
+                        <li key={bout.id} className="history-bout">
+                          <h3>{exerciseName}</h3>
+                          <p>
+                            <time
+                              dateTime={new Date(
+                                bout.completedAt,
+                              ).toISOString()}
+                            >
+                              {formatCompletedAt(bout.completedAt)}
+                            </time>{' '}
+                            · {dayName} · {level?.name ?? bout.levelId} ·{' '}
+                            {boutTierLabel(bout)}
+                            {bout.partial ? ' · partial' : ''}
+                          </p>
+                          <p>{summarizeBoutSets(bout)}</p>
+                          {lightIds.has(bout.id) ? (
+                            <p className="light-flag">
+                              <span>Light (deload)</span> — below 70% of the
+                              best set in the previous 7 days.
+                            </p>
+                          ) : null}
+                          <button
+                            type="button"
+                            aria-label={`Delete ${exerciseName} bout`}
+                            onClick={() => void deleteBout(bout.id)}
+                          >
+                            Delete
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+                {deleteError !== null ? (
+                  <p role="alert">{deleteError}</p>
+                ) : null}
+              </>
+            )}
+          </>
+        )}
+      </div>
       <BackupDataSection
         repository={repository}
         // A successful import may add bouts for this profile; reload
